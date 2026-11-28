@@ -1471,6 +1471,85 @@ mod tests {
     use super::*;
 
     #[gpui::test]
+    fn renaming_from_the_row_menu_emits_the_new_title_and_escape_cancels(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let at: Arc<str> = (Utc::now() - chrono::Duration::days(1)).to_rfc3339().into();
+        let note = desktop_runtime::SessionSummary {
+            id: SessionId("note".into()),
+            title: "Untitled note".into(),
+            updated_at: at.clone(),
+            created_at: at,
+            folder_path: "".into(),
+            tag_line: "".into(),
+            event_start: "".into(),
+            event_end: "".into(),
+        };
+        cx.update(crate::ui::theme::UiFonts::init);
+        let (library, cx) = cx.add_window_view(|_, cx| LibraryView::new(cx));
+        let renamed = Arc::new(std::sync::Mutex::new(Vec::<(Arc<str>, Arc<str>)>::new()));
+        let seen = renamed.clone();
+        let _subscription = cx.update(|_, cx| {
+            cx.subscribe(&library, move |_, event: &OpenNote, _| {
+                if let OpenNote::Rename { base, title } = event {
+                    seen.lock()
+                        .unwrap()
+                        .push((base.title.clone(), title.clone()));
+                }
+            })
+        });
+        library.update(cx, |library, cx| {
+            library.set_page(
+                Arc::new(LibraryPage {
+                    items: vec![note.clone()].into(),
+                    offset: 0,
+                    has_more: false,
+                }),
+                cx,
+            )
+        });
+        let open_menu = |cx: &mut gpui::VisualTestContext| {
+            library.update_in(cx, |library, window, cx| {
+                library.menu = Some(NoteMenu {
+                    position: gpui::point(px(0.), px(0.)),
+                    ids: vec![note.id.clone()].into(),
+                    bulk: false,
+                    event: None,
+                    lock: None,
+                });
+                assert_eq!(library.menu.as_ref().unwrap().labels()[0], RENAME_LABEL);
+                library.menu_action(0, window, cx);
+            });
+        };
+        open_menu(cx);
+        library.update(cx, |library, cx| {
+            let input = library.renaming.as_ref().unwrap().input.clone();
+            assert_eq!(input.read(cx).buffer.selection(), 0.."Untitled note".len());
+            input.update(cx, |input, cx| {
+                input.set_text("  Planejamento Q3 ".into(), cx)
+            });
+            library.finish_rename(true, cx);
+            assert!(library.renaming.is_none());
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            renamed.lock().unwrap().as_slice(),
+            [("Untitled note".into(), "Planejamento Q3".into())]
+        );
+        // Escape, or an unchanged title, saves nothing.
+        open_menu(cx);
+        library.update(cx, |library, cx| {
+            let input = library.renaming.as_ref().unwrap().input.clone();
+            input.update(cx, |input, cx| input.set_text("Outro".into(), cx));
+            library.finish_rename(false, cx);
+        });
+        open_menu(cx);
+        library.update(cx, |library, cx| library.finish_rename(true, cx));
+        cx.run_until_parked();
+        assert_eq!(renamed.lock().unwrap().len(), 1);
+    }
+
+    #[gpui::test]
     fn opening_a_note_scrolls_only_a_hidden_timeline_row_into_view(cx: &mut gpui::TestAppContext) {
         let items: Vec<desktop_runtime::SessionSummary> = (0..60)
             .map(|day| {
