@@ -313,7 +313,12 @@ pub(super) fn provider_logo(info: &ProviderInfo, size: f32, colors: &Theme) -> g
             .flex_shrink_0()
             .into_any_element()
     };
-    let lobe = SharedString::from(format!("product/providers/{}.svg", info.id));
+    let logo = match info.id {
+        "claude_cli" => "claude",
+        "codex_cli" => "chatgpt",
+        id => id,
+    };
+    let lobe = SharedString::from(format!("product/providers/{logo}.svg"));
     if let Some(bytes) = super::assets::load(&lobe) {
         let mono = bytes.windows(12).any(|window| window == b"currentColor");
         return if mono { tinted(lobe) } else { image(lobe) };
@@ -658,6 +663,7 @@ impl ProviderView {
                 Some(status) => status.apple_foundation_unavailable.clone(),
                 None => Some("Checking Apple Intelligence availability…".into()),
             },
+            (ProviderKind::Llm, id) => crate::meeting::cli_provider::unavailable_reason(id),
             _ => None,
         }
     }
@@ -773,7 +779,10 @@ impl ProviderView {
                     .and_then(|status| status.apple_foundation_unavailable.clone())
                     .map(SharedString::from),
             )],
-            ProviderKind::Llm => Vec::new(),
+            ProviderKind::Llm => crate::meeting::cli_provider::models(provider)
+                .iter()
+                .map(|(id, label)| (*id, *label, None))
+                .collect(),
         }
     }
 
@@ -1508,7 +1517,8 @@ impl Render for ProviderView {
                     .when(
                         self.kind == ProviderKind::Llm
                             && !provider.is_empty()
-                            && !matches!(provider.as_str(), "anarlog" | "apple_foundation"),
+                            && !matches!(provider.as_str(), "anarlog" | "apple_foundation")
+                            && !crate::meeting::cli_provider::is_cli(&provider),
                         |view| view.child(self.reasoning_effort(&colors, window, cx)),
                     )
                     .when(

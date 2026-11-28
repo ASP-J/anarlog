@@ -3,6 +3,7 @@ pub mod ai;
 pub mod ai_view;
 pub mod automation;
 pub mod capture;
+pub mod cli_provider;
 pub mod config;
 pub mod context;
 pub mod correction;

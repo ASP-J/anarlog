@@ -46,6 +46,15 @@ impl ProviderServices {
                         Arc::new(super::foundation::FoundationModel) as Arc<dyn ProviderAdapter>
                     );
                 }
+                // CLI providers use the login of the tool itself, so there is no connection.
+                if let Some(cli) =
+                    super::cli_provider::Cli::from_provider(&settings.text("current_llm_provider"))
+                {
+                    return Ok(Arc::new(super::cli_provider::CliProvider::new(
+                        cli,
+                        settings.text("current_llm_model"),
+                    )) as Arc<dyn ProviderAdapter>);
+                }
                 let mut connection = services
                     .connection(&settings, ProviderKind::Llm, false)
                     .await?;
