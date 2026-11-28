@@ -5,8 +5,9 @@ use chrono::{Datelike, Utc};
 use chrono_tz::Tz;
 use desktop_runtime::{LibraryPage, SessionId};
 use gpui::{
-    Context, EventEmitter, FocusHandle, Hsla, ListAlignment, ListOffset, ListState, Pixels, Render,
-    Window, div, linear_color_stop, linear_gradient, list, prelude::*, px, rgb, svg,
+    Context, EventEmitter, FocusHandle, Focusable, Hsla, ListAlignment, ListOffset, ListState,
+    Pixels, Render, Window, div, linear_color_stop, linear_gradient, list, prelude::*, px, rgb,
+    svg,
 };
 
 pub(super) use super::timeline::folder_label;
@@ -17,6 +18,7 @@ use crate::meeting::{
     live::{LiveState, SessionMode},
     widgets::{dancing_sticks, spinner as spinner_icon},
 };
+use crate::ui::input::{InputEvent, TextInput};
 use crate::ui::theme::{Theme, monospace_font, theme};
 
 const HEADING_HEIGHT: f32 = 28.;
@@ -49,7 +51,18 @@ pub struct LibraryView {
     /// The open note's row has not loaded yet; reveal it when it does, like shipping's
     /// selected-row ref.
     reveal_active: bool,
+    /// The note whose title is being edited in its row ("Alterar nome").
+    renaming: Option<Renaming>,
 }
+
+struct Renaming {
+    base: desktop_runtime::SessionSummary,
+    input: gpui::Entity<TextInput>,
+    _subscriptions: [gpui::Subscription; 2],
+}
+
+/// The note menu's rename row.
+const RENAME_LABEL: &str = "Alterar nome";
 
 #[derive(Clone)]
 struct NoteMenu {
@@ -71,6 +84,7 @@ impl NoteMenu {
             vec![format!("Delete Selected ({})", self.ids.len())]
         } else {
             vec![
+                RENAME_LABEL.into(),
                 "Open in New Window".into(),
                 if cfg!(target_os = "macos") {
                     "Show in Finder"
@@ -92,6 +106,11 @@ pub enum OpenNote {
     Current(SessionId),
     Window(SessionId),
     Reveal(SessionId),
+    /// A new title typed in the note's timeline row.
+    Rename {
+        base: desktop_runtime::SessionSummary,
+        title: Arc<str>,
+    },
     /// Deletes at once with an Undo toast.
     Delete(Arc<[SessionId]>),
     /// A multi-selection's delete, which asks first.
@@ -211,6 +230,7 @@ impl LibraryView {
             menu_index: 0,
             use_24_hour_time: false,
             timezone: None,
+            renaming: None,
             show_folder: true,
             show_tags: false,
             centring: None,
@@ -406,9 +426,68 @@ impl LibraryView {
         }
     }
 
-    fn menu_action(&mut self, index: usize, cx: &mut Context<Self>) {
+    /// Puts a text field over the row's title; Return or leaving it saves, Escape cancels.
+    fn start_rename(&mut self, id: &SessionId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(base) = self.page.items.iter().find(|item| &item.id == id).cloned() else {
+            return;
+        };
+        let input = cx.new(|cx| {
+            let mut input = TextInput::new("Untitled", cx)
+                .inline()
+                .label("Session title");
+            input.set_text(base.title.to_string(), cx);
+            input.select_all(cx);
+            input
+        });
+        let submitted = cx.subscribe(&input, |this, _, event, cx| {
+            if matches!(event, InputEvent::Submitted) {
+                this.finish_rename(true, cx);
+            }
+        });
+        let blurred = cx.on_blur(&input.focus_handle(cx), window, |this, _, cx| {
+            this.finish_rename(true, cx);
+        });
+        input.focus_handle(cx).focus(window, cx);
+        self.renaming = Some(Renaming {
+            base,
+            input,
+            _subscriptions: [submitted, blurred],
+        });
+        cx.notify();
+    }
+
+    fn finish_rename(&mut self, save: bool, cx: &mut Context<Self>) {
+        let Some(renaming) = self.renaming.take() else {
+            return;
+        };
+        let title: Arc<str> = renaming.input.read(cx).buffer.text.trim().into();
+        if save && title != renaming.base.title {
+            cx.emit(OpenNote::Rename {
+                base: renaming.base,
+                title,
+            });
+        }
+        cx.notify();
+    }
+
+    fn menu_action(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.menu.take() else {
             return;
+        };
+        if !menu.bulk
+            && menu.event.is_none()
+            && menu.labels().get(index).map(String::as_str) == Some(RENAME_LABEL)
+        {
+            if let Some(id) = menu.ids.first() {
+                self.start_rename(id, window, cx);
+            }
+            return;
+        }
+        // The rows after "Alterar nome" keep their order.
+        let index = if menu.bulk || menu.event.is_some() {
+            index
+        } else {
+            index.wrapping_sub(1)
         };
         if let Some((tracking, series)) = menu.event {
             use anlg_db_app::IgnoredCalendarItemKind;
@@ -724,6 +803,11 @@ impl LibraryView {
         .collect::<Vec<_>>()
         .join(", ");
         let cursor = session.is_some() && self.selection.cursor == session;
+        let rename_input = self
+            .renaming
+            .as_ref()
+            .filter(|renaming| session.as_ref() == Some(&renaming.base.id))
+            .map(|renaming| renaming.input.clone());
         // Shipping's stylesheet never generates the item's `bg-destructive/8`, `bg-destructive/20`
         // and `text-destructive-foreground/65` classes, so upcoming items have no tint or gauge
         // track and live metadata stays full white. Match what ships.
@@ -875,17 +959,26 @@ impl LibraryView {
                         .child(div().min_w_0().truncate().child(folder)),
                 )
             })
-            .child(
-                div()
-                    .text_sm()
-                    .line_height(px(20.))
-                    .truncate()
-                    .child(if title.is_empty() {
-                        "Untitled".into()
-                    } else {
-                        gpui::SharedString::from(title)
-                    }),
-            )
+            .child(match rename_input {
+                Some(input) => div()
+                    .h(px(20.))
+                    .min_w_0()
+                    .text_color(colors.foreground)
+                    .bg(colors.background)
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(input),
+                None => {
+                    div()
+                        .text_sm()
+                        .line_height(px(20.))
+                        .truncate()
+                        .child(if title.is_empty() {
+                            "Untitled".into()
+                        } else {
+                            gpui::SharedString::from(title)
+                        })
+                }
+            })
             .when(!time.is_empty(), |view| {
                 view.child(
                     div()
@@ -1230,14 +1323,24 @@ impl Render for LibraryView {
             .size_full()
             .relative()
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                // While a title is edited, keys belong to its field (Backspace must not
+                // delete the note).
+                if this.renaming.is_some() {
+                    if event.keystroke.key == "escape" {
+                        this.finish_rename(false, cx);
+                        this.focus.focus(window, cx);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 if let Some(menu) = &this.menu {
                     let count = menu.labels().len();
                     match event.keystroke.key.as_str() {
                         "escape" => this.menu = None,
                         "down" => this.menu_index = (this.menu_index + 1) % count,
                         "up" => this.menu_index = (this.menu_index + count - 1) % count,
-                        "enter" => this.menu_action(this.menu_index, cx),
+                        "enter" => this.menu_action(this.menu_index, window, cx),
                         _ => return,
                     }
                     cx.notify();
@@ -1351,9 +1454,9 @@ impl Render for LibraryView {
                                             .hover(|style| style.bg(colors.accent))
                                             .a11y_menu_item(label.clone())
                                             .child(label)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                            .on_click(cx.listener(move |this, _, window, cx| {
                                                 cx.stop_propagation();
-                                                this.menu_action(index, cx);
+                                                this.menu_action(index, window, cx);
                                             }))
                                     },
                                 )),

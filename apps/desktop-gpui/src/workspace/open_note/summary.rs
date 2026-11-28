@@ -401,7 +401,115 @@ fn button(
         .child(label)
 }
 
+/// Whether a note still has the placeholder title it was created with.
+pub(super) fn untitled(title: &str) -> bool {
+    let title = title.trim();
+    title.is_empty()
+        || title.eq_ignore_ascii_case("Untitled note")
+        || title.eq_ignore_ascii_case("Untitled")
+}
+
+/// The model's title reply as a title: one line without quotes or Markdown, or nothing
+/// for the template's `<EMPTY>` answer.
+pub(super) fn clean_title(reply: &str) -> Option<String> {
+    let line = reply.lines().map(str::trim).find(|line| !line.is_empty())?;
+    if line.contains("<EMPTY>") {
+        return None;
+    }
+    let title: String = line
+        .trim_start_matches('#')
+        .trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '*' | '`' | '.'))
+        .chars()
+        .take(120)
+        .collect();
+    (!title.trim().is_empty()).then(|| title.trim().to_owned())
+}
+
 impl NoteView {
+    /// After a summary is written, a note that is still untitled gets a title from the
+    /// model. A title the user typed meanwhile, here or elsewhere, is never replaced.
+    fn suggest_title(&mut self, session: SessionId, summary: String, cx: &mut Context<Self>) {
+        if summary.trim().is_empty() {
+            return;
+        }
+        let Some(services) = cx.try_global::<AiViewServices>().cloned() else {
+            return;
+        };
+        let runtime = self.runtime.clone();
+        cx.spawn(async move |this, cx| {
+            let Ok(base) = async {
+                runtime
+                    .open_session(session.clone(), CancellationToken::new())?
+                    .receive()
+                    .await
+            }
+            .await
+            else {
+                return;
+            };
+            if !untitled(&base.summary.title) {
+                return;
+            }
+            let ai = services.ai.clone();
+            let id = session.clone();
+            let settings_runtime = runtime.clone();
+            let queued = services.ai.enqueue(Box::pin(async move {
+                let settings = crate::meeting::config::preferences(&settings_runtime).await?;
+                let system = anlg_template_app::render(anlg_template_app::Template::TitleSystem(
+                    anlg_template_app::TitleSystem {
+                        language: Some(settings.text("ai_language")).filter(|s| !s.is_empty()),
+                    },
+                ))
+                .map_err(failure)?;
+                let prompt = anlg_template_app::render(anlg_template_app::Template::TitleUser(
+                    anlg_template_app::TitleUser {
+                        enhanced_note: summary,
+                    },
+                ))
+                .map_err(failure)?;
+                ai.generate(
+                    id,
+                    system,
+                    prompt,
+                    None,
+                    CancellationToken::new(),
+                    Arc::new(|_| {}),
+                )
+                .await
+            }));
+            let Ok(reply) = queued else {
+                return;
+            };
+            let Ok(Ok(reply)) = reply.await else {
+                return;
+            };
+            let Some(title) = clean_title(&reply) else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let shown = this
+                    .current
+                    .as_ref()
+                    .filter(|current| current.summary.id == session)
+                    .map(|current| current.summary.title.clone());
+                match shown {
+                    Some(current) => {
+                        if untitled(&current) && !this.has_unsaved_title(cx) {
+                            this.rename_to(&title, cx);
+                        }
+                    }
+                    None => cx.emit(NoteEvent::Request(
+                        crate::workspace::library::OpenNote::Rename {
+                            base: base.summary.clone(),
+                            title: title.into(),
+                        },
+                    )),
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Shipping's enhancer `enhance`: generates into `target` (or a new summary) with
     /// `template` (`Some(None)` is Auto; `None` keeps shipping's template order).
     pub(super) fn generate_summary(
@@ -477,8 +585,13 @@ impl NoteView {
             };
             let _ = this.update(cx, |this, cx| {
                 match result {
-                    Ok(_) => {
+                    Ok(document) => {
                         this.jobs.remove(&session);
+                        this.suggest_title(
+                            session.clone(),
+                            super::stored_markdown(&document.body, &document.body_format),
+                            cx,
+                        );
                         let title = this
                             .current
                             .as_ref()
@@ -1227,6 +1340,23 @@ fn centered() -> gpui::Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggested_titles_replace_only_placeholder_titles() {
+        assert!(untitled(""));
+        assert!(untitled(" Untitled note "));
+        assert!(!untitled("Reunião de orçamento"));
+        assert_eq!(
+            clean_title("\n**\"Planejamento do Q3\"**\nsegunda linha").as_deref(),
+            Some("Planejamento do Q3")
+        );
+        assert_eq!(
+            clean_title("# Revisão de contrato.").as_deref(),
+            Some("Revisão de contrato")
+        );
+        assert_eq!(clean_title("<EMPTY>"), None);
+        assert_eq!(clean_title("  \n"), None);
+    }
 
     fn template(id: &str, title: &str, pinned: bool, pin_order: Option<i64>) -> Template {
         Template {

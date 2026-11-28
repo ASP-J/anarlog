@@ -4,6 +4,7 @@ mod export_modal;
 mod meeting_info;
 pub(super) mod meeting_records;
 mod memo;
+mod mindmap;
 mod summary;
 mod versions;
 
@@ -206,6 +207,8 @@ struct Details {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum NoteTab {
     Summary(Arc<str>),
+    /// The summary drawn as a tree, offered once a summary has content.
+    MindMap,
     Memos,
     Transcript,
 }
@@ -292,6 +295,7 @@ fn summary_has_content(body: &str, title: &str) -> bool {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum MenuAction {
+    Rename,
     MeetingInfo,
     VersionHistory,
     Listen,
@@ -1027,7 +1031,11 @@ impl NoteView {
             || self.audio.is_some()
             || !inactive
             || self.batch.is_some();
-        note_tabs(&ids, transcript)
+        let mut tabs = note_tabs(&ids, transcript);
+        if inactive && self.mindmap_outline().is_some() {
+            tabs.insert(ids.len(), NoteTab::MindMap);
+        }
+        tabs
     }
 
     pub fn session_id(&self) -> Option<&SessionId> {
@@ -1226,6 +1234,20 @@ impl NoteView {
             && (self.details.event_ended || self.details.has_transcript || self.audio.is_some())
     }
 
+    /// Renames the open note to `title`, as typing it in the header and pressing Return does.
+    pub(crate) fn rename_to(&mut self, title: &str, cx: &mut Context<Self>) {
+        self.title
+            .update(cx, |input, cx| input.set_text(title.to_owned(), cx));
+        self.rename(cx);
+    }
+
+    /// "Alterar nome": puts the caret in the header's title with all of it selected.
+    fn focus_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.title.update(cx, |input, cx| input.select_all(cx));
+        self.title.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
     pub(crate) fn rename(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             self.rename_pending = true;
@@ -1314,11 +1336,10 @@ impl NoteView {
             )
             .chain(self.recording_menu_items())
             .collect(),
-            vec![MenuItem::new(
-                Export,
-                "editor/FileDownloadIcon.svg",
-                "Export",
-            )],
+            vec![
+                MenuItem::new(Rename, "editor/PencilEdit01Icon.svg", "Alterar nome"),
+                MenuItem::new(Export, "editor/FileDownloadIcon.svg", "Export"),
+            ],
             [
                 // A standalone note window has no "Open in New Window".
                 (!self.standalone).then(|| {
@@ -1697,6 +1718,7 @@ impl NoteView {
         match current_tab(self.view.as_ref(), self.mode == SessionMode::Active, &tabs) {
             NoteTab::Summary(_) => self.editable_summary_shown(),
             NoteTab::Transcript => self.details.has_transcript,
+            NoteTab::MindMap => false,
             NoteTab::Memos => self
                 .memo_editor()
                 .is_some_and(|editor| !editor.read(cx).is_pristine()),
@@ -1773,6 +1795,7 @@ impl NoteView {
             MenuAction::ShowAudio => {
                 Uploads::global(cx).update(cx, |uploads, cx| uploads.show_audio(id, cx));
             }
+            MenuAction::Rename => self.focus_title(window, cx),
             MenuAction::Export => self.open_export(window, cx),
             MenuAction::OpenWindow => cx.emit(NoteEvent::Request(OpenNote::Window(id))),
             MenuAction::FloatingPanel => cx.emit(NoteEvent::OpenFloatingPanel),
@@ -1849,6 +1872,7 @@ impl NoteView {
                 .summary_editors
                 .get(&DocumentId(id.clone()))
                 .map(|summary| (FindTarget::Editor(summary.editor.downgrade()), true)),
+            NoteTab::MindMap => None,
             NoteTab::Memos => self
                 .content
                 .clone()
@@ -2235,6 +2259,7 @@ impl NoteView {
                             .map(|summary| summary.0.clone())
                             .unwrap_or_default(),
                     ),
+                    NoteTab::MindMap => ("editor/SparkleIcon.svg", 16., "Mapa mental".into()),
                     NoteTab::Memos => ("editor/TextAlignLeftIcon.svg", 14., "Memos".into()),
                     NoteTab::Transcript => {
                         ("editor/TranscriptAudioIcon.svg", 16., "Transcript".into())
@@ -2577,6 +2602,27 @@ impl NoteView {
             .into_any_element()
     }
 
+    fn rename_button(&self, colors: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("note-rename")
+            .a11y_button("Alterar nome")
+            .size(px(24.))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|view| view.bg(colors.accent))
+            // The header blurs on mouse down; the title must keep the focus given on click.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, _, window, cx| this.focus_title(window, cx)))
+            .child(icon(
+                "editor/PencilEdit01Icon.svg",
+                14.,
+                colors.muted_foreground,
+            ))
+    }
+
     fn header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(window);
         let tabs = self.tabs();
@@ -2647,7 +2693,28 @@ impl NoteView {
                                 .min_w_0()
                                 .w(title_width)
                                 .child(self.title.clone()),
-                        ),
+                        )
+                        .child(self.rename_button(colors, cx)),
+                )
+            })
+            // With the view switcher shown the breadcrumb is gone, so the title stays
+            // editable here.
+            .when(!breadcrumb, |view| {
+                view.child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1()
+                        .pl_2()
+                        .child(
+                            div()
+                                .flex()
+                                .min_w_0()
+                                .w(title_width)
+                                .child(self.title.clone()),
+                        )
+                        .child(self.rename_button(colors, cx)),
                 )
             })
             .child(div().flex_1().min_w_0())
@@ -3050,6 +3117,7 @@ impl Render for NoteView {
         let current = current_tab(self.view.as_ref(), self.mode == SessionMode::Active, &tabs);
         let body = match &current {
             NoteTab::Summary(id) if ready => self.summary_view(&id.clone(), window, cx),
+            NoteTab::MindMap if ready => Some(self.mindmap_view(colors, cx)),
             NoteTab::Transcript if ready => self.current.clone().map(|session| {
                 let runtime = self.runtime.clone();
                 let audio = self.audio.clone();

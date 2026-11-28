@@ -183,6 +183,14 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Selects the whole text, as a rename field does when it opens.
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.buffer.anchor = 0;
+        self.buffer.cursor = self.buffer.text.len();
+        self.reset_caret(cx);
+        cx.notify();
+    }
+
     fn reset_caret(&self, cx: &mut App) {
         if let Some(caret) = &self.caret {
             Caret::reset_entity(caret, cx);

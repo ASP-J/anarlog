@@ -567,6 +567,33 @@ impl WorkspaceView {
                 })
                 .detach();
             }
+            OpenNote::Rename { base, title } => {
+                // The open note renames through its own title field, which holds its draft.
+                if self.note.read(cx).session_id() == Some(&base.id) {
+                    let title = title.clone();
+                    self.note.update(cx, |note, cx| note.rename_to(&title, cx));
+                    return;
+                }
+                let id = base.id.clone();
+                let renamed = title.clone();
+                let reply = self.runtime.rename_session(desktop_runtime::RenameSession {
+                    base: base.clone(),
+                    title: title.clone(),
+                });
+                cx.spawn(async move |this, cx| {
+                    let result = async { reply?.receive().await }.await;
+                    let _ = this.update(cx, |this, cx| match result {
+                        Ok(_) => {
+                            this.cache_title(id, renamed);
+                            this.reload(cx);
+                        }
+                        Err(error) => {
+                            this.set_status(format!("Could not rename note: {error}"), cx)
+                        }
+                    });
+                })
+                .detach();
+            }
             OpenNote::Delete(ids) => self.delete_notes(ids, false, cx),
             OpenNote::DeleteSelected(ids) => self.request_delete_selected(ids.clone(), cx),
             OpenNote::Move {
