@@ -1536,6 +1536,30 @@ mod tests {
             renamed.lock().unwrap().as_slice(),
             [("Untitled note".into(), "Planejamento Q3".into())]
         );
+        // The field keeps the focus once the menu is gone, and its keys stay in it:
+        // Backspace edits the title instead of deleting the selected note.
+        let deleted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = deleted.clone();
+        let _deletes = cx.update(|_, cx| {
+            cx.subscribe(&library, move |_, event: &OpenNote, _| {
+                if matches!(event, OpenNote::DeleteSelected(_) | OpenNote::Delete(_)) {
+                    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            })
+        });
+        library.update(cx, |library, _| {
+            library.selection.ids.insert(note.id.clone());
+        });
+        open_menu(cx);
+        cx.run_until_parked();
+        library.read_with(cx, |library, _| assert!(library.renaming.is_some()));
+        // The whole title is selected, so Backspace clears it and Return saves that.
+        cx.simulate_keystrokes("backspace enter");
+        cx.run_until_parked();
+        library.read_with(cx, |library, _| assert!(library.renaming.is_none()));
+        assert!(!deleted.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(renamed.lock().unwrap().last().unwrap().1.as_ref(), "");
+        library.update(cx, |library, _| library.selection.ids.clear());
         // Escape, or an unchanged title, saves nothing.
         open_menu(cx);
         library.update(cx, |library, cx| {
@@ -1546,7 +1570,7 @@ mod tests {
         open_menu(cx);
         library.update(cx, |library, cx| library.finish_rename(true, cx));
         cx.run_until_parked();
-        assert_eq!(renamed.lock().unwrap().len(), 1);
+        assert_eq!(renamed.lock().unwrap().len(), 2);
     }
 
     #[gpui::test]

@@ -200,6 +200,20 @@ impl CliProvider {
                     "--color",
                     "never",
                 ]);
+                // Codex has no "no tools" switch, so every feature that runs commands or
+                // reaches other apps is turned off; the read-only sandbox stays as a backstop.
+                for feature in [
+                    "shell_tool",
+                    "code_mode_host",
+                    "plugins",
+                    "apps",
+                    "browser_use",
+                    "computer_use",
+                    "in_app_browser",
+                ] {
+                    command.args(["--disable", feature]);
+                }
+                command.args(["-c", "web_search=\"disabled\""]);
                 command.arg("-C").arg(directory);
                 if !self.model.is_empty() && self.model != "default" {
                     command.args(["-m", &self.model]);

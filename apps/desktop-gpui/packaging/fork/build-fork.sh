@@ -39,6 +39,16 @@ if [ -f "target/$PROFILE/mlx.metallib" ]; then
 fi
 cp "$REPO/apps/desktop/src-tauri/icons/stable/icon.icns" "$OUT/Contents/Resources/AppIcon.icns"
 cp -R "$REPO/apps/desktop/src-tauri/resources/notification-icons" "$OUT/Contents/Resources/"
+# The app icons Settings can switch between, under the names the binary looks for.
+mkdir -p "$OUT/Contents/Resources/icons"
+for icon in "$REPO"/apps/desktop/src-tauri/resources/*/AppIcon.icns; do
+    cp "$icon" "$OUT/Contents/Resources/icons/$(basename "$(dirname "$icon")").icns"
+done
+# SwiftPM resource bundles of the on-device transcription packages; without a copy here
+# they would only be found in this checkout's build folder.
+for bundle in target/"$PROFILE"/build/*/out/swift-rs/*/*/*/*.bundle; do
+    [ -d "$bundle" ] && cp -R "$bundle" "$OUT/Contents/Resources/"
+done
 
 cat > "$OUT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

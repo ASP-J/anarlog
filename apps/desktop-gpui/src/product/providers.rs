@@ -1950,6 +1950,43 @@ mod tests {
     }
 
     #[gpui::test]
+    fn picking_a_cli_provider_saves_it_with_its_first_model(cx: &mut TestAppContext) {
+        let fixture = fixture(cx);
+        set_paid(cx);
+        fixture
+            .view
+            .update(cx, |view, cx| view.select_kind(ProviderKind::Llm, cx));
+        fixture.settle(cx);
+        fixture.pick("anarlog", cx);
+        for (provider, model, cli) in [
+            (
+                "codex_cli",
+                "default",
+                crate::meeting::cli_provider::Cli::Codex,
+            ),
+            (
+                "claude_cli",
+                "sonnet",
+                crate::meeting::cli_provider::Cli::Claude,
+            ),
+        ] {
+            let before = fixture.setting("current_llm_provider").unwrap();
+            fixture.pick(provider, cx);
+            // Without the CLI installed the provider is refused and says why.
+            if crate::meeting::cli_provider::locate(cli).is_none() {
+                assert_eq!(fixture.setting("current_llm_provider").unwrap(), before);
+                fixture.view.read_with(cx, |view, _| {
+                    assert!(view.status.contains("CLI not found"), "{}", view.status);
+                });
+                continue;
+            }
+            assert_eq!(fixture.setting("current_llm_provider").unwrap(), provider);
+            assert_eq!(fixture.setting("current_llm_model").unwrap(), model);
+        }
+        fixture.shutdown();
+    }
+
+    #[gpui::test]
     fn picking_on_device_providers_saves_soniqo_and_apple_foundation(cx: &mut TestAppContext) {
         let fixture = fixture(cx);
         fixture.pick("deepgram", cx);

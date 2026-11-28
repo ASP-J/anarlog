@@ -266,6 +266,16 @@ pub(super) fn layout(root: &Node) -> (Vec<Placed>, (f32, f32)) {
 }
 
 impl NoteView {
+    /// Whether a summary has content to draw, checked each frame without building the tree.
+    pub(super) fn has_mindmap(&self) -> bool {
+        self.current.as_ref().is_some_and(|session| {
+            self.details
+                .summaries
+                .iter()
+                .any(|summary| summary_has_content(&summary.body, &session.summary.title))
+        })
+    }
+
     /// The tree of the first summary that has content, if any.
     pub(super) fn mindmap_outline(&self) -> Option<Node> {
         let session = self.current.as_ref()?;

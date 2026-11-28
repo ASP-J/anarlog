@@ -1032,7 +1032,7 @@ impl NoteView {
             || !inactive
             || self.batch.is_some();
         let mut tabs = note_tabs(&ids, transcript);
-        if inactive && self.mindmap_outline().is_some() {
+        if inactive && self.has_mindmap() {
             tabs.insert(ids.len(), NoteTab::MindMap);
         }
         tabs
