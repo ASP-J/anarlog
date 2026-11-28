@@ -10,18 +10,18 @@ O lançamento ficou marcado para 15 de setembro.
 
 # Resumo
 
-- **Lançamento do aplicativo:** A reunião definiu o plano de lançamento do aplicativo de notas para 15 de setembro.
-- **Sincronização e exportação:** A sincronização offline está pronta. A exportação em PDF ainda apresenta um bug com tabelas grandes.
-- **Orçamento de anúncios:** O orçamento de R\$ 20 mil foi aprovado, com 60% para busca paga e 40% para criadores.
+- **Plano de lançamento**: A reunião definiu o lançamento do aplicativo de notas para 15 de setembro.
+- **Estado dos recursos**: A sincronização offline está pronta. A exportação em PDF ainda apresenta um bug com tabelas grandes.
+- **Orçamento de anúncios**: O orçamento disponível é de R\$ 20 mil, com verba para busca paga e criadores.
 
 # Decisões
 
-- **Data do lançamento:** Lançar o aplicativo em 15 de setembro sem a exportação em PDF.
-- **Entrega da exportação:** Disponibilizar a exportação em PDF em outubro.
-- **Distribuição do orçamento:** Destinar 60% dos R\$ 20 mil a busca paga e 40% a criadores.
+- **Lançamento em setembro**: O aplicativo será lançado em 15 de setembro sem a exportação em PDF.
+- **Exportação em PDF**: O recurso será entregue em outubro.
+- **Distribuição da verba**: Foi aprovada a destinação de 60% do orçamento para busca paga e 40% para criadores.
 
 # Próximas ações
 
-- **Calendário da campanha:** Carla envia o calendário da campanha até sexta-feira.
-- **Build para a Apple:** Rafael envia o build para a Apple até 5 de setembro.
+- **Calendário de campanha**: Carla enviará o calendário até sexta-feira.
+- **Envio do build**: Rafael enviará o build para a Apple até 5 de setembro.
 
