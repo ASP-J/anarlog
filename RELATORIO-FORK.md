@@ -138,3 +138,8 @@ apps/desktop-gpui/packaging/fork/build-fork.sh
 ```
 
 Pontos de conflito prováveis no rebase: `workspace/open_note.rs` (cabeçalho e abas), `workspace/library.rs` (menu da linha) e `product/provider_catalog.rs`. O resto do fork está em arquivos novos (`meeting/cli_provider.rs`, `workspace/open_note/mindmap.rs`, `packaging/fork/`).
+
+## Conferência final (28/11, 14h)
+
+- Branch `feat/joao-zero-bala` limpa e igual a `origin` (commit `8716bd328e`); `~/Applications/Anarlog Joao.app` é o build das 13:25 com esse código.
+- `/Applications/Anarlog.app` aparece como **2.0.3**: foi o atualizador oficial do próprio app (às 13:02, deixando `Anarlog.previous-…` ao lado), não o fork. O fork continua baseado no código 2.0.2 + `main` do upstream do dia 27/11; para alinhar, siga a seção acima.
