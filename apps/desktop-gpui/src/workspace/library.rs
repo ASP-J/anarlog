@@ -1325,13 +1325,13 @@ impl Render for LibraryView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 // While a title is edited, keys belong to its field (Backspace must not
-                // delete the note).
+                // delete the note). They are left unhandled so typed text still reaches it.
                 if this.renaming.is_some() {
                     if event.keystroke.key == "escape" {
                         this.finish_rename(false, cx);
                         this.focus.focus(window, cx);
+                        cx.stop_propagation();
                     }
-                    cx.stop_propagation();
                     return;
                 }
                 if let Some(menu) = &this.menu {

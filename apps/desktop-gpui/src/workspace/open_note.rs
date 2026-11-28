@@ -1,5 +1,6 @@
 mod brief;
 mod event_contacts;
+mod excalidraw;
 mod export_modal;
 mod meeting_info;
 pub(super) mod meeting_records;
@@ -134,6 +135,11 @@ pub struct NoteView {
     /// The open note's pre-meeting brief sources, and a brief being written.
     brief: Option<Arc<brief::Brief>>,
     brief_job: Option<brief::BriefJob>,
+    /// Summaries started by the end of a meeting, whose mind map goes to Obsidian.
+    auto_summaries: std::collections::HashSet<SessionId>,
+    /// Whether end-of-meeting mind maps are saved to the Obsidian vault, and where it is.
+    obsidian_enabled: bool,
+    obsidian_vault: Entity<TextInput>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -422,6 +428,19 @@ impl NoteView {
         if let Some(live) = LiveState::global(cx) {
             subscriptions.push(cx.observe(&live, |this, _, cx| this.live_changed(cx)));
         }
+        let obsidian_vault = cx.new(|cx| {
+            let mut input = TextInput::new("Pasta do cofre do Obsidian", cx)
+                .inline()
+                .label("Pasta do cofre do Obsidian");
+            input.set_text(excalidraw::default_vault(), cx);
+            input
+        });
+        subscriptions.push(cx.subscribe(&obsidian_vault, |this, _, event, cx| {
+            if matches!(event, InputEvent::Submitted) {
+                this.store_obsidian_settings(cx);
+            }
+        }));
+        Self::load_obsidian_settings(&runtime, cx);
         let folder_picker = cx.new(|cx| FolderPicker::new(runtime.clone(), cx));
         subscriptions.push(cx.subscribe_in(
             &folder_picker,
@@ -503,6 +522,9 @@ impl NoteView {
             find: cx.new(FindBar::new),
             brief: None,
             brief_job: None,
+            auto_summaries: Default::default(),
+            obsidian_enabled: true,
+            obsidian_vault,
             _subscriptions: subscriptions,
         }
     }

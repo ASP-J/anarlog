@@ -191,10 +191,10 @@ pub(super) fn markdown(root: &Node) -> String {
 
 const ROW: f32 = 36.;
 const NODE_HEIGHT: f32 = 28.;
-const GAP: f32 = 44.;
+const GAP: f32 = 32.;
 const PADDING: f32 = 24.;
 /// Node widths by depth; deeper levels reuse the last.
-const WIDTHS: [f32; 3] = [200., 210., 420.];
+const WIDTHS: [f32; 3] = [180., 160., 460.];
 /// Tailwind 500s, one per top-level branch.
 const BRANCH_COLORS: [u32; 6] = [0x3b82f6, 0x10b981, 0xf59e0b, 0xef4444, 0x8b5cf6, 0x14b8a6];
 
@@ -294,6 +294,16 @@ impl NoteView {
         (!root.children.is_empty()).then_some(root)
     }
 
+    /// The Markdown of the summary the map is drawn from.
+    pub(super) fn mindmap_summary(&self) -> Option<String> {
+        let session = self.current.as_ref()?;
+        self.details
+            .summaries
+            .iter()
+            .find(|summary| summary_has_content(&summary.body, &session.summary.title))
+            .map(|summary| stored_markdown(&summary.body, &summary.body_format))
+    }
+
     pub(super) fn mindmap_view(&mut self, colors: Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(root) = self.mindmap_outline() else {
             return div()
@@ -344,6 +354,7 @@ impl NoteView {
         .top_0()
         .left_0()
         .size_full();
+        let obsidian_summary = self.mindmap_summary().unwrap_or_default();
         let mermaid_text = mermaid(&root);
         let markdown_text = markdown(&root);
         let file_name = format!("{} - mapa mental.md", file_stem(&root.text));
@@ -395,6 +406,56 @@ impl NoteView {
                     .child(action("mindmap-save-markdown", "Salvar Markdown").on_click(
                         cx.listener(move |_, _, _, cx| {
                             save(file_name.clone(), markdown_text.clone(), cx);
+                        }),
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2()
+                    .px_4()
+                    .pb_2()
+                    .child(
+                        action(
+                            "mindmap-obsidian-toggle",
+                            if self.obsidian_enabled {
+                                "Obsidian: ligado"
+                            } else {
+                                "Obsidian: desligado"
+                            },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_obsidian(cx))),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_7()
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .border_1()
+                            .border_color(colors.input)
+                            .text_xs()
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation()
+                            })
+                            .child(self.obsidian_vault.clone()),
+                    )
+                    .child(action("mindmap-save-obsidian", "Salvar no Obsidian").on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            let Some(session) = this.current.clone() else {
+                                return;
+                            };
+                            this.save_to_obsidian(
+                                session.summary.title.to_string(),
+                                &session.summary.created_at,
+                                obsidian_summary.clone(),
+                                true,
+                                cx,
+                            );
                         }),
                     )),
             )

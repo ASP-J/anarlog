@@ -186,10 +186,11 @@ async fn load_context(
 pub const DEFAULT_AUTO_FORMAT: &str = "\
 - Use Markdown format without code block wrappers.
 - Use only # (h1) headings for sections and bullet points for content. Do not use h2 or h3.
-- Write exactly these three sections, in this order. Translate each heading into {{ language }}; never leave a heading in another language.
+- Write these sections, in this order. Translate each heading into {{ language }}; never leave a heading in another language.
   1. The summary: what was discussed, as 3 to 7 bullets, one per topic.
   2. The decisions: one bullet per decision that was made. If none, a single bullet saying no decision was recorded.
-  3. The next actions: one bullet per action, naming the owner and the deadline when they were stated. If none, a single bullet saying no action was agreed.
+  3. The next actions: one bullet per action, with the deadline when it was stated. Its bold label is the owner's name when one was stated. If none, a single bullet saying no action was agreed.
+  4. Open questions: one bullet per doubt or point left unresolved. Leave this section out when there is none.
 - Start every bullet with a bold label of 2 to 5 words followed by a colon, then the detail in one or two sentences.
 - Avoid nesting lists beyond one level of indentation.
 - Keep it concrete: names, numbers, dates and commitments exactly as stated.";

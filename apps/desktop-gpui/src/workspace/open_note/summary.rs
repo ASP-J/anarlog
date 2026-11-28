@@ -427,8 +427,15 @@ pub(super) fn clean_title(reply: &str) -> Option<String> {
 
 impl NoteView {
     /// After a summary is written, a note that is still untitled gets a title from the
-    /// model. A title the user typed meanwhile, here or elsewhere, is never replaced.
-    fn suggest_title(&mut self, session: SessionId, summary: String, cx: &mut Context<Self>) {
+    /// model. A title the user typed meanwhile, here or elsewhere, is never replaced. A
+    /// summary made at the end of a meeting (`export`) is then saved to the Obsidian vault.
+    fn after_summary(
+        &mut self,
+        session: SessionId,
+        summary: String,
+        export: bool,
+        cx: &mut Context<Self>,
+    ) {
         if summary.trim().is_empty() {
             return;
         }
@@ -447,63 +454,78 @@ impl NoteView {
             else {
                 return;
             };
-            if !untitled(&base.summary.title) {
-                return;
-            }
-            let ai = services.ai.clone();
-            let id = session.clone();
-            let settings_runtime = runtime.clone();
-            let queued = services.ai.enqueue(Box::pin(async move {
-                let settings = crate::meeting::config::preferences(&settings_runtime).await?;
-                let system = anlg_template_app::render(anlg_template_app::Template::TitleSystem(
-                    anlg_template_app::TitleSystem {
-                        language: Some(settings.text("ai_language")).filter(|s| !s.is_empty()),
+            let suggested = if untitled(&base.summary.title) {
+                let ai = services.ai.clone();
+                let id = session.clone();
+                let settings_runtime = runtime.clone();
+                let note = summary.clone();
+                let queued = services.ai.enqueue(Box::pin(async move {
+                    let settings = crate::meeting::config::preferences(&settings_runtime).await?;
+                    let system = anlg_template_app::render(
+                        anlg_template_app::Template::TitleSystem(anlg_template_app::TitleSystem {
+                            language: Some(settings.text("ai_language")).filter(|s| !s.is_empty()),
+                        }),
+                    )
+                    .map_err(failure)?;
+                    let prompt = anlg_template_app::render(anlg_template_app::Template::TitleUser(
+                        anlg_template_app::TitleUser {
+                            enhanced_note: note,
+                        },
+                    ))
+                    .map_err(failure)?;
+                    ai.generate(
+                        id,
+                        system,
+                        prompt,
+                        None,
+                        CancellationToken::new(),
+                        Arc::new(|_| {}),
+                    )
+                    .await
+                }));
+                match queued {
+                    Ok(reply) => match reply.await {
+                        Ok(Ok(reply)) => clean_title(&reply),
+                        _ => None,
                     },
-                ))
-                .map_err(failure)?;
-                let prompt = anlg_template_app::render(anlg_template_app::Template::TitleUser(
-                    anlg_template_app::TitleUser {
-                        enhanced_note: summary,
-                    },
-                ))
-                .map_err(failure)?;
-                ai.generate(
-                    id,
-                    system,
-                    prompt,
-                    None,
-                    CancellationToken::new(),
-                    Arc::new(|_| {}),
-                )
-                .await
-            }));
-            let Ok(reply) = queued else {
-                return;
-            };
-            let Ok(Ok(reply)) = reply.await else {
-                return;
-            };
-            let Some(title) = clean_title(&reply) else {
-                return;
+                    Err(_) => None,
+                }
+            } else {
+                None
             };
             let _ = this.update(cx, |this, cx| {
-                let shown = this
-                    .current
-                    .as_ref()
-                    .filter(|current| current.summary.id == session)
-                    .map(|current| current.summary.title.clone());
-                match shown {
-                    Some(current) => {
-                        if untitled(&current) && !this.has_unsaved_title(cx) {
-                            this.rename_to(&title, cx);
+                let mut title = base.summary.title.to_string();
+                if let Some(suggested) = suggested {
+                    let shown = this
+                        .current
+                        .as_ref()
+                        .filter(|current| current.summary.id == session)
+                        .map(|current| current.summary.title.clone());
+                    match shown {
+                        Some(current) => {
+                            if untitled(&current) && !this.has_unsaved_title(cx) {
+                                // Clean summary editors reopen leading with the new title.
+                                this.summary_editors
+                                    .retain(|_, summary| summary.editor.read(cx).is_dirty());
+                                this.rename_to(&suggested, cx);
+                                title = suggested;
+                            } else {
+                                title = current.to_string();
+                            }
+                        }
+                        None => {
+                            cx.emit(NoteEvent::Request(
+                                crate::workspace::library::OpenNote::Rename {
+                                    base: base.summary.clone(),
+                                    title: suggested.as_str().into(),
+                                },
+                            ));
+                            title = suggested;
                         }
                     }
-                    None => cx.emit(NoteEvent::Request(
-                        crate::workspace::library::OpenNote::Rename {
-                            base: base.summary.clone(),
-                            title: title.into(),
-                        },
-                    )),
+                }
+                if export {
+                    this.save_to_obsidian(title, &base.summary.created_at, summary, false, cx);
                 }
             });
         })
@@ -587,9 +609,11 @@ impl NoteView {
                 match result {
                     Ok(document) => {
                         this.jobs.remove(&session);
-                        this.suggest_title(
+                        let export = this.auto_summaries.remove(&session);
+                        this.after_summary(
                             session.clone(),
                             super::stored_markdown(&document.body, &document.body_format),
+                            export,
                             cx,
                         );
                         let title = this
@@ -642,6 +666,7 @@ impl NoteView {
             let decision = auto_summary(&runtime, session.clone(), if_empty, pro).await;
             let _ = this.update(cx, |this, cx| match decision {
                 Ok(AutoSummary::Generate) => {
+                    this.auto_summaries.insert(session.clone());
                     this.generate_summary_for(session.clone(), None, None, cx);
                     if this.session_id() == Some(&session)
                         && this.view != Some(super::NoteTab::Transcript)
