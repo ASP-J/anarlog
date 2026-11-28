@@ -45,6 +45,8 @@ fn plain(text: &str) -> String {
     while let Some(character) = characters.next() {
         match character {
             '*' | '`' | '~' => {}
+            // A Markdown escape keeps only the character it protects.
+            '\\' if characters.peek().is_some_and(char::is_ascii_punctuation) => {}
             '_' if characters.peek() == Some(&'_') => {
                 characters.next();
             }
@@ -485,7 +487,7 @@ fn save(name: String, contents: String, cx: &mut gpui::App) {
 mod tests {
     use super::*;
 
-    const SUMMARY: &str = "# Resumo\n\n- **Orçamento:** aprovado para o [Q3](https://x.y/z)\n  - Detalhe do corte\n- Prazo `v2` em março\n\n# Decisões\n\n1. Contratar \"Ana\" (#42)\n\n# Próximas ações\n\nNenhuma registrada.\n";
+    const SUMMARY: &str = "# Resumo\n\n- **Orçamento:** aprovado para o [Q3](https://x.y/z)\n  - Detalhe do corte\n- Prazo `v2` em março\n\n# Decisões\n\n1. Contratar \"Ana\" (#42) por R\\$ 5 mil\n\n# Próximas ações\n\nNenhuma registrada.\n";
 
     #[test]
     fn outline_follows_headings_lists_and_paragraphs() {
@@ -501,7 +503,10 @@ mod tests {
         assert_eq!(resumo.children[0].text, "Orçamento: aprovado para o Q3");
         assert_eq!(resumo.children[0].children[0].text, "Detalhe do corte");
         assert_eq!(resumo.children[1].text, "Prazo v2 em março");
-        assert_eq!(root.children[1].children[0].text, "Contratar \"Ana\" (#42)");
+        assert_eq!(
+            root.children[1].children[0].text,
+            "Contratar \"Ana\" (#42) por R$ 5 mil"
+        );
         assert_eq!(root.children[2].children[0].text, "Nenhuma registrada.");
     }
 
@@ -523,7 +528,9 @@ mod tests {
         assert!(
             diagram.starts_with("mindmap\n  root((\"Plano #quot;A#quot;\"))\n    n1[\"Resumo\"]\n")
         );
-        assert!(diagram.contains("      n6[\"Contratar #quot;Ana#quot; (#35;42)\"]\n"));
+        assert!(
+            diagram.contains("      n6[\"Contratar #quot;Ana#quot; (#35;42) por R$ 5 mil\"]\n")
+        );
         assert!(!diagram.contains("\"Ana\""));
         let exported = markdown(&outline(SUMMARY, "Plano"));
         assert!(exported.starts_with(

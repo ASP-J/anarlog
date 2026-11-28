@@ -19,7 +19,13 @@ use crate::platform::deeplinks::SCHEMES;
 /// Set by CD for packaged builds; unset builds, including `cargo run` and tests, are sandboxed.
 pub const COMPILED_CHANNEL: Option<&str> = option_env!("ANARLOG_CHANNEL");
 
-const SANDBOX_DIRECTORY: &str = ".anarlog-gpui-sandbox";
+/// The sandbox profile under the home directory. A personal build can compile in its own
+/// (`ANARLOG_SANDBOX_DIR`), so an app opened from Finder keeps its data apart from both the
+/// shipping app's and the development sandbox.
+const SANDBOX_DIRECTORY: &str = match option_env!("ANARLOG_SANDBOX_DIR") {
+    Some(directory) => directory,
+    None => ".anarlog-gpui-sandbox",
+};
 const CRASH_REPORTER_SERVER_ARG: &str = "--crash-reporter-server";
 const PRINT_PACKAGE_ARG: &str = "--print-package";
 // `bundle.py verify` runs only a binary that holds the flag's literal bytes; a plain match arm

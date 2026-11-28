@@ -3092,3 +3092,130 @@ async fn startup_recovery_finalizes_already_repaired_inherited_transcript_on_ret
     );
     fixture.close().await;
 }
+
+/// Runs the signed-in Codex or Claude Code CLI end to end: a chat answer, the Auto summary
+/// and a title. It spends the account's quota, so it only runs when asked:
+/// `ANARLOG_REAL_CLI=codex_cli cargo test --lib real_cli -- --ignored --nocapture`.
+#[tokio::test]
+#[ignore = "calls the real CLI"]
+async fn real_cli_answers_chat_and_writes_the_sectioned_summary() {
+    let provider = std::env::var("ANARLOG_REAL_CLI").unwrap_or_else(|_| "codex_cli".into());
+    let model = super::cli_provider::models(&provider)[0].0;
+    let fixture = Fixture::new().await;
+    let lines = [
+        "Bom dia, pessoal. O objetivo de hoje é fechar o plano de lançamento do aplicativo de notas.",
+        "A sincronização offline está pronta, mas a exportação em PDF ainda tem um bug com tabelas grandes.",
+        "Então vamos lançar no dia 15 de setembro sem a exportação em PDF e entregar o PDF em outubro.",
+        "Temos vinte mil reais para anúncios: sessenta por cento em busca paga e quarenta em criadores. Aprovado.",
+        "Próximos passos: Carla envia o calendário de campanha até sexta e Rafael envia o build para a Apple até dia 5 de setembro.",
+    ];
+    let words: Vec<Value> = lines
+        .join(" ")
+        .split_whitespace()
+        .enumerate()
+        .map(|(index, word)| {
+            json!({"id": format!("w{index}"), "text": word, "start_ms": index * 300, "end_ms": index * 300 + 250, "channel": 0})
+        })
+        .collect();
+    fixture
+        .sql(
+            "UPDATE transcripts SET words_json = ? WHERE id = ?",
+            vec![json!(json!(words).to_string()), json!(fixture.transcript)],
+        )
+        .await;
+    fixture
+        .setting("current_llm_provider", json!(provider))
+        .await;
+    fixture.setting("current_llm_model", json!(model)).await;
+    fixture.setting("ai_language", json!("pt")).await;
+    let views = fixture
+        .providers("http://127.0.0.1:9")
+        .ai_services(Arc::new(|_| false))
+        .unwrap();
+    let context = super::context::load(&fixture.runtime, fixture.session.clone())
+        .await
+        .unwrap();
+    let chat = views
+        .ai
+        .chat(fixture.session.clone(), context.group)
+        .unwrap();
+    let answer = chat
+        .send(
+            Message {
+                id: "real-cli-user".into(),
+                role: Role::User,
+                parts: vec![Part::Text {
+                    text: "Em que dia ficou decidido o lançamento? Responda em uma frase.".into(),
+                }],
+            },
+            context.history,
+            None,
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+    let answer = answer
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<String>();
+    println!("--- chat answer ---\n{answer}");
+    assert!(answer.contains("15") || answer.to_lowercase().contains("quinze"));
+
+    let (base, summary) =
+        super::context::load_summary(&fixture.runtime, fixture.session.clone(), None, Some(None))
+            .await
+            .unwrap();
+    let saved = views
+        .ai
+        .summarize(base, summary, CancellationToken::new(), Arc::new(|_| {}))
+        .await
+        .unwrap();
+    let markdown = super::context::markdown(&saved.body, &saved.body_format).unwrap();
+    println!("--- summary ---\n{markdown}");
+    assert!(
+        markdown
+            .lines()
+            .filter(|line| line.starts_with("# "))
+            .count()
+            >= 3
+    );
+
+    let title = views
+        .ai
+        .generate(
+            fixture.session.clone(),
+            anlg_template_app::render(anlg_template_app::Template::TitleSystem(
+                anlg_template_app::TitleSystem {
+                    language: Some("pt".into()),
+                },
+            ))
+            .unwrap(),
+            anlg_template_app::render(anlg_template_app::Template::TitleUser(
+                anlg_template_app::TitleUser {
+                    enhanced_note: markdown.clone(),
+                },
+            ))
+            .unwrap(),
+            None,
+            CancellationToken::new(),
+            Arc::new(|_| {}),
+        )
+        .await
+        .unwrap();
+    println!("--- title ---\n{title}");
+    assert!(!title.trim().is_empty());
+    if let Ok(directory) = std::env::var("ANARLOG_REAL_CLI_OUT") {
+        std::fs::write(
+            std::path::Path::new(&directory).join(format!("{provider}.md")),
+            format!("# Título\n\n{title}\n\n# Chat\n\n{answer}\n\n# Resumo gerado\n\n{markdown}\n"),
+        )
+        .unwrap();
+    }
+    drop(chat);
+    drop(views);
+    fixture.close().await;
+}
