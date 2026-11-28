@@ -41,7 +41,7 @@ Cópia de `apps/desktop-gpui/target/fork/Anarlog Joao.app` (a pasta `target/` so
 
 ## Testes
 
-- Suíte do `desktop-gpui`: `cargo test --locked` → 658 + 17 + 1 passando, 0 falhas. `cargo clippy --all-targets -- -D warnings` limpo.
+- Suíte do `desktop-gpui`: `cargo test --locked` → 660 + 17 + 1 passando, 0 falhas. `cargo clippy --all-targets -- -D warnings` limpo.
 - Novos testes: adaptador CLI (parser dos dois formatos com saída real capturada, ambiente limpo, prompt por stdin, erro, cancelamento, JSON estruturado), mapa mental (árvore, escape do Mermaid, layout), título automático.
 - **CLIs reais, ponta a ponta** (chat + resumo + título, com transcrição de exemplo em português): passou com Codex e com Claude Code. Saídas em `docs-fork/teste-real-codex.md` e `docs-fork/teste-real-claude.md`. Para repetir:
   `ANARLOG_REAL_CLI=codex_cli cargo test --lib real_cli -- --ignored --nocapture`
@@ -58,21 +58,47 @@ Cópia de `apps/desktop-gpui/target/fork/Anarlog Joao.app` (a pasta `target/` so
 - Build local exigiu `brew install cmake` (feito) e um shim do `swift` (Xcode 27 mudou o motor padrão do SwiftPM); o script já cuida disso.
 - Sem `ai_language` configurado o resumo sai em inglês: escolha Português em Configurações.
 
+## Mapa mental em Excalidraw no Obsidian (pedido adicional)
+
+- Ao terminar o resumo automático do fim da reunião, o app grava no cofre:
+  - `Excalidraw/Reuniões/AAAA-MM-DD - <título>.excalidraw.md` — desenho no formato do plugin Obsidian Excalidraw (`excalidraw-plugin: parsed`, `## Text Elements` com `texto ^id`, `## Drawing` com bloco `json` não comprimido). Tema no centro, um ramo por seção (Resumo/tópicos, Decisões, Próximas ações com o dono como rótulo, Questões em aberto), uma cor por ramo, fonte Excalifont.
+  - `Excalidraw/Reuniões/AAAA-MM-DD - <título>.md` — nota com o resumo que embute o desenho (`![[….excalidraw]]`).
+- **Nunca sobrescreve nem apaga**: se o nome já existe (desenho ou nota), usa sufixo ` (2)`, ` (3)`…; os arquivos são criados em modo "só se não existir". Coberto por teste.
+- Configuração: na aba **Mapa mental** há o liga/desliga (`Obsidian: ligado`), o campo da pasta do cofre (padrão `/Users/joao/Documents/Meu obsidian`; Enter salva) e o botão **Salvar no Obsidian** (salva na hora, também para reuniões antigas). Se a pasta do cofre não existir, o salvamento automático não faz nada.
+- O resumo automático ganhou a seção opcional de questões em aberto, e nas próximas ações o rótulo é o dono.
+- O mapa dentro do app continua igual.
+- Teste real: reunião importada no app → arquivos criados sozinhos no cofre → aberto no Obsidian como desenho (print 20). Ficaram no cofre os dois arquivos desse teste (`Excalidraw/Reuniões/2026-11-28 - Lançamento do aplicativo de notas…`); pode apagar.
+
+## Teste visual (feito em 28/11, com o Mac destravado)
+
+Prints em `docs-fork/prints/`:
+
+| Print | O que mostra |
+| --- | --- |
+| `04-rename-header.png` | Lápis no cabeçalho: título selecionado para editar |
+| `06-rowmenu.png` | Botão direito na lista: **Alterar nome** |
+| `07-row-editing.png`, `08-row-typing.png` | Campo de edição na própria linha, digitando |
+| `10-more-menu.png` | **Alterar nome** no menu "…" |
+| `14-summary.png` | Resumo automático com Resumo / Decisões / Próximas ações, e título automático no cabeçalho e na lista |
+| `17-chat-answer.png` | Chat respondendo pelo Codex CLI, sem chave de API |
+| `22-mindmap-final.png` | Aba Mapa mental com exportações e a barra do Obsidian |
+| `20-obsidian-excalidraw.png` | O desenho aberto no Obsidian |
+
+Conferido na tela: renomear pelo cabeçalho e pela lista (grava no banco e atualiza a lista), importar transcrição `.vtt` → resumo sozinho → título automático ("Lançamento do aplicativo de notas") → aba Mapa mental → Copiar Mermaid → chat → arquivos no Obsidian.
+
+O teste visual achou e corrigiu dois defeitos: a digitação não chegava ao campo de renomear da lista, e a primeira linha do resumo continuava "Untitled note" depois do título automático.
+
 ## Pendente
 
-- **Teste visual no app e prints**: não foi possível. A tela do Mac estava bloqueada/dormindo durante todo o trabalho (madrugada de 28/11), então nem o controle de interface nem captura de tela funcionam (a captura sai preta). O que falta conferir com os olhos:
-  1. campo de renomear na lista (foco ao abrir, salvar ao clicar fora);
-  2. "Alterar nome" no menu "…" e o lápis: foco fica no título;
-  3. cabeçalho com janela estreita (título + abas);
-  4. desenho e rolagem do Mapa mental;
-  5. importar áudio e transcrever (precisa escolher/baixar um modelo de transcrição no app novo);
-  6. pedido de permissão de microfone do app novo.
-  Arquivos prontos para esse teste: `reuniao.vtt` e `reuniao.wav` (fala em português gerada com `say`) em `~/Library/Application Support/orca/chat-scratch/decba40c1cacd0d8d69b1eb9e05fe40a/teste/`.
-  Roteiro: abrir `~/Applications/Anarlog Joao.app` → Configurações → IA → escolher **Codex (CLI)** (ou Claude depois de sáb 16h) e idioma Português → nova nota → menu "…" → Upload transcript → `reuniao.vtt` → o resumo aparece sozinho, o título muda e surge a aba **Mapa mental**.
+- **Importar áudio com transcrição e gravação ao vivo**: não testado. O app novo ainda não tem provedor de transcrição configurado (aviso "Transcription provider needed") nem permissão de microfone; isso pede escolhas e permissões do João (baixar modelo local ou escolher provedor; aceitar o pedido de microfone do macOS). O fim de reunião foi simulado importando a transcrição `.vtt`.
+- **Onboarding**: para chegar à tela principal sem conceder permissões, marquei o onboarding como concluído e deixei Codex (CLI) + Português pré-configurados no perfil do app novo (`anarlog-joao`). As permissões de microfone/áudio serão pedidas quando gravar.
+- **Claude Code**: a conta padrão estava no limite semanal até sáb 28/11 16h; no app o teste visual usou Codex. O Claude passou no teste ponta a ponta por código.
 - **Dados reais no app novo**: começa vazio. Dá para levar uma cópia (`sqlite3 app.db ".backup ..."` para `anarlog-joao/library.sqlite`, app fechado), mas não foi feito nem testado; as gravações ficam em pasta diferente (`vault/`).
-- **Rótulos**: os itens novos estão em português ("Alterar nome", "Mapa mental", "Copiar Mermaid", "Salvar Markdown"); o resto do app segue em inglês.
-- **Modelo do Codex**: só "padrão" (o fork ignora o `config.toml` do usuário por segurança, então não herda o modelo escolhido lá).
-- Comportamento herdado do upstream a observar: editar a primeira linha do resumo renomeia a nota.
+- **Cabeçalho em janela estreita**: não testado com a janela reduzida.
+- **Excalidraw**: no lado esquerdo do desenho o alinhamento do texto é aproximado (largura estimada da fonte); a configuração do Obsidian fica na aba Mapa mental, não na tela de Configurações.
+- **Rótulos**: os itens novos estão em português; o resto do app segue em inglês.
+- **Modelo do Codex**: só "padrão" (o fork ignora o `config.toml` do usuário por segurança).
+- Durante o teste visual, um comando de teclado meu foi parar no Orca em vez do app: o texto "Planejamento Q3" pode ter sido digitado no campo que estava em foco no Orca. Um arquivo temporário `anarlog-teste-reuniao.vtt` foi posto em `~/Downloads` para o seletor de arquivos e já foi removido.
 
 ## Manter o fork atualizado com o upstream
 
