@@ -1,0 +1,10 @@
+#!/bin/sh
+# Xcode 27's SwiftPM defaults to the "swiftbuild" engine, which writes products to a layout
+# swift-rs (used by the Swift bridge crates) does not look in. The native engine keeps the
+# layout it expects. build-fork.sh puts this directory first on PATH.
+real=$(xcrun --find swift) || exit 1
+if [ "$1" = "build" ]; then
+    shift
+    exec "$real" build --build-system native "$@"
+fi
+exec "$real" "$@"
