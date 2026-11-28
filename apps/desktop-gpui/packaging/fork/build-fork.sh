@@ -26,10 +26,29 @@ export ANARLOG_SANDBOX_DIR="Library/Application Support/anarlog-joao"
 export APP_VERSION="$VERSION"
 # Swift bridge crates only link when built with debuginfo (see Cargo.toml).
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+# The interface is translated while building: translate.py rewrites the string literals of
+# src/ with the language pack and the English sources are put back afterwards, whatever
+# happens. LANG_PACK=none builds the app in English.
+LANG_PACK="${LANG_PACK:-pt-BR}"
+if [ "$LANG_PACK" != none ]; then
+    SRC_COPY="$(mktemp -d)/src"
+    cp -cR src "$SRC_COPY"
+    restore_sources() {
+        rm -rf src
+        cp -cR "$SRC_COPY" src
+        rm -rf "$(dirname "$SRC_COPY")"
+    }
+    trap restore_sources EXIT
+    python3 "$FORK_DIR/translate.py" apply src "$FORK_DIR/$LANG_PACK.json"
+fi
 if [ "$PROFILE" = release ]; then
     cargo build --locked --release
 else
     cargo build --locked
+fi
+if [ "$LANG_PACK" != none ]; then
+    restore_sources
+    trap - EXIT
 fi
 
 rm -rf "$OUT"

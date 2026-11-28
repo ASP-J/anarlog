@@ -254,7 +254,7 @@ fn summary_ids(details: &[Value], session: &SessionId, transcript_done: bool) ->
         row["kind"] == "summary"
             && row["template_id"] == ""
             && row["body"] == ""
-            && row["title"] == "Summary"
+            && row["title"] == "Summary" // i18n:keep
             && row["created_at"] == row["updated_at"]
             && row["generation_metadata_json"] == "{}"
     };

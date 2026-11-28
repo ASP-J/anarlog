@@ -108,6 +108,26 @@ O teste visual achou e corrigiu três defeitos: a digitação não chegava ao ca
 - **Modelo do Codex**: só "padrão" (o fork ignora o `config.toml` do usuário por segurança).
 - Durante o teste visual, um comando de teclado meu foi parar no Orca em vez do app: o texto "Planejamento Q3" pode ter sido digitado no campo que estava em foco no Orca. Um arquivo temporário `anarlog-teste-reuniao.vtt` foi posto em `~/Downloads` para o seletor de arquivos e já foi removido.
 
+## Reuniões copiadas para o Anarlog Joao (28/11)
+
+- Os dois apps foram fechados; o diretório original `~/Library/Application Support/anarlog` só foi **lido**.
+- Backup completo do original (1,3 GB) e do perfil de teste antigo em `/Volumes/SSD960/devinho-saidas/2026-11-28/anarlog-fork/` (`anarlog-original-backup/`, `anarlog-joao-perfil-de-teste-backup/`).
+- Banco: copiei `app.db` + `-wal` + `-shm` para o SSD, fiz checkpoint e `.backup` **na cópia** (integridade ok) e instalei o resultado como `anarlog-joao/library.sqlite`. Gravações (`sessions/`, 1,2 GB) e `models/` foram clonadas com `cp -c` (clone APFS: arquivos independentes, sem ocupar espaço extra no disco interno) para `anarlog-joao/vault/sessions` e `anarlog-joao/models`.
+- Só na cópia: onboarding marcado como feito, sincronização na nuvem desligada (`cloud_sync_enabled=false`, para a cópia nunca falar com a nuvem no lugar do original), abrir no login desligado, provedor de IA = Codex (CLI), Obsidian ligado. As migrações de esquema rodam sozinhas na cópia quando o app abre (abriu sem erro).
+- As 3 notas de teste sumiram junto com o banco de teste (guardado no SSD).
+- Conferido na tela: o Anarlog Joao lista as mesmas reuniões; a "Untitled note" de 27/11 abre com transcrição e player de **160:36**. O Anarlog original abre igual, com as mesmas 23 reuniões e 29 transcrições (mesmos tamanhos do backup).
+- Prints dessa conferência têm conteúdo real das reuniões, então ficaram só no SSD (`prints-copia-reunioes/`), fora do repositório.
+- Observações: as chaves de API e o login da conta ficam no Keychain do app original e não foram copiados (o app novo usa Codex/Claude CLI; a transcrição local Soniqo veio configurada). O app novo mostra um aviso de "gravação interrompida não recuperada" numa nota — é o mesmo pedaço pendente que existe no original; não cliquei em Descartar. A partir de agora os dois apps têm bancos separados: o que gravar num não aparece no outro.
+
+## App em português (pt-BR)
+
+- O app nativo não tinha tradução. Em vez de editar milhares de linhas (conflito certo a cada atualização do upstream), o fork traduz **na hora do build**: `packaging/fork/translate.py` troca os textos da interface pelo dicionário `packaging/fork/pt-BR.json` (2.535 textos), compila e devolve o código-fonte em inglês. Para acompanhar o upstream basta rebase/merge normal; textos novos aparecem em inglês até entrarem no dicionário (`translate.py missing src pt-BR.json` lista o que falta). `LANG_PACK=none` compila em inglês.
+- Traduzidos: menus, abas (Resumo, Mapa mental, Anotações, Transcrição), configurações, avisos, chat ("Pergunte qualquer coisa"), datas relativas (Hoje, Ontem, há 2 dias, há uma semana) e datas no formato dia/mês.
+- Cuidados: textos que também são dados (valores gravados, comparações) ficam em inglês; uma linha marcada `// i18n:keep` nunca é trocada; notas antigas chamadas "Untitled note" continuam com esse nome (é dado), as novas nascem "Nota sem título" e o título automático trata as duas formas.
+- A tradução inicial foi feita em lote com o Codex CLI e conferida automaticamente (cada tradução ecoa o original; placeholders `{}` preservados). Não revisei os 2.535 textos um a um.
+- Ainda em inglês: horas no formato AM/PM (há opção de 24h nas configurações), nomes de mês por extenso em poucos lugares, nomes de produtos/provedores, alguns textos longos montados em pedaços, e os menus do sistema (barra de menus do macOS).
+- Print: `docs-fork/prints/42-pt-br-configuracoes.png`. Os prints com notas reais ficaram só no SSD (`prints-pt-br/`).
+
 ## Manter o fork atualizado com o upstream
 
 ```sh

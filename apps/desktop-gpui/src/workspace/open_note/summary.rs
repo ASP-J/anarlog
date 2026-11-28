@@ -224,7 +224,7 @@ pub(super) fn tab_title(raw: &str, template: Option<&Template>, template_id: &st
     }
     let title = raw.trim();
     let generated = title.is_empty()
-        || title == "Summary"
+        || title == "Summary" // i18n:keep
         || title == template_id
         || uuid::Uuid::parse_str(title).is_ok()
         || chrono::DateTime::parse_from_rfc3339(title).is_ok();
@@ -404,9 +404,12 @@ fn button(
 /// Whether a note still has the placeholder title it was created with.
 pub(super) fn untitled(title: &str) -> bool {
     let title = title.trim();
+    // The placeholder as stored by this app in English and by the fork's pt-BR build.
     title.is_empty()
-        || title.eq_ignore_ascii_case("Untitled note")
-        || title.eq_ignore_ascii_case("Untitled")
+        || title.eq_ignore_ascii_case("Untitled note") // i18n:keep
+        || title.eq_ignore_ascii_case("Untitled") // i18n:keep
+        || title.eq_ignore_ascii_case("Nota sem título")
+        || title.eq_ignore_ascii_case("Sem título")
 }
 
 /// The model's title reply as a title: one line without quotes or Markdown, or nothing
