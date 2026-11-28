@@ -504,9 +504,7 @@ impl NoteView {
                     match shown {
                         Some(current) => {
                             if untitled(&current) && !this.has_unsaved_title(cx) {
-                                // Clean summary editors reopen leading with the new title.
-                                this.summary_editors
-                                    .retain(|_, summary| summary.editor.read(cx).is_dirty());
+                                this.retitle_summaries = true;
                                 this.rename_to(&suggested, cx);
                                 title = suggested;
                             } else {
@@ -660,6 +658,17 @@ impl NoteView {
         else {
             return;
         };
+        self.auto_generate(session, if_empty, cx);
+    }
+
+    /// Writes the summary a finished meeting gets on its own: after an upload or import, and
+    /// when a live recording of the shown note ends. `if_empty` keeps a summary with content.
+    pub(super) fn auto_generate(
+        &mut self,
+        session: SessionId,
+        if_empty: bool,
+        cx: &mut Context<Self>,
+    ) {
         let runtime = self.runtime.clone();
         let pro = crate::product::account::is_pro(cx);
         cx.spawn(async move |this, cx| {

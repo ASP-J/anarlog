@@ -82,15 +82,23 @@ Prints em `docs-fork/prints/`:
 | `14-summary.png` | Resumo automático com Resumo / Decisões / Próximas ações, e título automático no cabeçalho e na lista |
 | `17-chat-answer.png` | Chat respondendo pelo Codex CLI, sem chave de API |
 | `22-mindmap-final.png` | Aba Mapa mental com exportações e a barra do Obsidian |
+| `21-summary-final.png` | Resumo com a seção "Questões em aberto" |
+| `25-menu-rename.png` | Título trocado pelo **Alterar nome** do menu "…" |
+| `27-summary-title.png` | Primeira linha do resumo já com o título automático |
 | `20-obsidian-excalidraw.png` | O desenho aberto no Obsidian |
 
 Conferido na tela: renomear pelo cabeçalho e pela lista (grava no banco e atualiza a lista), importar transcrição `.vtt` → resumo sozinho → título automático ("Lançamento do aplicativo de notas") → aba Mapa mental → Copiar Mermaid → chat → arquivos no Obsidian.
 
-O teste visual achou e corrigiu dois defeitos: a digitação não chegava ao campo de renomear da lista, e a primeira linha do resumo continuava "Untitled note" depois do título automático.
+Também conferido na tela: **Alterar nome** do menu "…" (foca o título, digita, Enter grava), a chave `Obsidian: ligado/desligado` (grava a configuração), e o sufixo ` (2)` no cofre real quando o nome já existe.
+
+O teste visual achou e corrigiu três defeitos: a digitação não chegava ao campo de renomear da lista; a primeira linha do resumo continuava "Untitled note" depois do título automático (reconferido: corrigido); e **o fim de uma gravação ao vivo não gerava resumo sozinho** — o app só fazia isso depois de upload/importação. Agora, quando a gravação da nota aberta termina, o resumo (e título, mapa e Obsidian) é gerado se ainda não houver um. Esse caminho ao vivo foi lido e ligado no código, mas **não foi executado** (sem microfone/transcrição no app novo); vale só para a nota que estiver aberta quando a gravação termina.
 
 ## Pendente
 
-- **Importar áudio com transcrição e gravação ao vivo**: não testado. O app novo ainda não tem provedor de transcrição configurado (aviso "Transcription provider needed") nem permissão de microfone; isso pede escolhas e permissões do João (baixar modelo local ou escolher provedor; aceitar o pedido de microfone do macOS). O fim de reunião foi simulado importando a transcrição `.vtt`.
+- **Importar áudio com transcrição e gravação ao vivo**: não testado (inclusive o resumo automático ao fim da gravação ao vivo, ver acima). O app novo ainda não tem provedor de transcrição configurado (aviso "Transcription provider needed") nem permissão de microfone; isso pede escolhas e permissões do João (baixar modelo local ou escolher provedor; aceitar o pedido de microfone do macOS). O fim de reunião foi simulado importando a transcrição `.vtt`.
+- **Dados de teste**: o perfil do app novo ficou com três notas de teste, e o cofre com quatro arquivos de teste em `Excalidraw/Reuniões/` (os dois pares "Lançamento do aplicativo de notas" e "… (2)"); pode apagar.
+- **Disco**: a pasta de build `apps/desktop-gpui/target` chega a dezenas de GB no disco interno (apaguei a parte de debug; sobra a de release). Para tirar do disco interno: `rm -rf apps/desktop-gpui/target` (o app em `~/Applications` continua funcionando), ou reconstruir com `CARGO_TARGET_DIR=/Volumes/SSD960/devinho-saidas/anarlog-fork/target` (o script aceita; não testei compilar no SSD externo).
+- **Repositório**: o relatório, os prints e o caminho padrão do cofre estão na branch enviada ao fork; se o fork for público, ficam públicos.
 - **Onboarding**: para chegar à tela principal sem conceder permissões, marquei o onboarding como concluído e deixei Codex (CLI) + Português pré-configurados no perfil do app novo (`anarlog-joao`). As permissões de microfone/áudio serão pedidas quando gravar.
 - **Claude Code**: a conta padrão estava no limite semanal até sáb 28/11 16h; no app o teste visual usou Codex. O Claude passou no teste ponta a ponta por código.
 - **Dados reais no app novo**: começa vazio. Dá para levar uma cópia (`sqlite3 app.db ".backup ..."` para `anarlog-joao/library.sqlite`, app fechado), mas não foi feito nem testado; as gravações ficam em pasta diferente (`vault/`).

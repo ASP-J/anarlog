@@ -16,7 +16,9 @@ PROFILE="${PROFILE:-release}"
 VERSION="${VERSION:-2.0.2}"
 NAME="Anarlog Joao"
 IDENTIFIER="com.asp-j.anarlog"
-OUT="$APP_DIR/target/fork/$NAME.app"
+# The build cache is tens of GB; CARGO_TARGET_DIR can point it at another disk.
+TARGET="${CARGO_TARGET_DIR:-$APP_DIR/target}"
+OUT="$TARGET/fork/$NAME.app"
 
 cd "$APP_DIR"
 export PATH="$FORK_DIR/swift-shim:$PATH"
@@ -32,10 +34,10 @@ fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
-cp "target/$PROFILE/desktop-gpui" "$OUT/Contents/MacOS/anarlog-joao"
+cp "$TARGET/$PROFILE/desktop-gpui" "$OUT/Contents/MacOS/anarlog-joao"
 # MLX loads its Metal library from beside the executable.
-if [ -f "target/$PROFILE/mlx.metallib" ]; then
-    cp "target/$PROFILE/mlx.metallib" "$OUT/Contents/MacOS/"
+if [ -f "$TARGET/$PROFILE/mlx.metallib" ]; then
+    cp "$TARGET/$PROFILE/mlx.metallib" "$OUT/Contents/MacOS/"
 fi
 cp "$REPO/apps/desktop/src-tauri/icons/stable/icon.icns" "$OUT/Contents/Resources/AppIcon.icns"
 cp -R "$REPO/apps/desktop/src-tauri/resources/notification-icons" "$OUT/Contents/Resources/"
@@ -46,7 +48,7 @@ for icon in "$REPO"/apps/desktop/src-tauri/resources/*/AppIcon.icns; do
 done
 # SwiftPM resource bundles of the on-device transcription packages; without a copy here
 # they would only be found in this checkout's build folder.
-for bundle in target/"$PROFILE"/build/*/out/swift-rs/*/*/*/*.bundle; do
+for bundle in "$TARGET/$PROFILE"/build/*/out/swift-rs/*/*/*/*.bundle; do
     [ -d "$bundle" ] && cp -R "$bundle" "$OUT/Contents/Resources/"
 done
 

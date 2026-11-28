@@ -137,6 +137,9 @@ pub struct NoteView {
     brief_job: Option<brief::BriefJob>,
     /// Summaries started by the end of a meeting, whose mind map goes to Obsidian.
     auto_summaries: std::collections::HashSet<SessionId>,
+    /// An automatic title is being saved: once it lands, clean summary editors reopen so
+    /// their leading title line shows it.
+    retitle_summaries: bool,
     /// Whether end-of-meeting mind maps are saved to the Obsidian vault, and where it is.
     obsidian_enabled: bool,
     obsidian_vault: Entity<TextInput>,
@@ -523,6 +526,7 @@ impl NoteView {
             brief: None,
             brief_job: None,
             auto_summaries: Default::default(),
+            retitle_summaries: false,
             obsidian_enabled: true,
             obsidian_vault,
             _subscriptions: subscriptions,
@@ -577,9 +581,12 @@ impl NoteView {
             cx.notify();
         }
         if ended {
+            let session = session.summary.id.clone();
             // A resumed recording appends to the same file, so the player must reopen it.
             self.player = None;
             self.load_audio(cx);
+            // The recording is over: summarize it unless a summary is already written.
+            self.auto_generate(session, true, cx);
         }
     }
 
@@ -1303,6 +1310,10 @@ impl NoteView {
                 match result {
                     Ok(session) => {
                         this.current = Some(Arc::new(session));
+                        if std::mem::take(&mut this.retitle_summaries) {
+                            this.summary_editors
+                                .retain(|_, summary| summary.editor.read(cx).is_dirty());
+                        }
                         cx.emit(NoteEvent::TitleUpdated(
                             this.current.as_ref().unwrap().clone(),
                         ));
@@ -1315,6 +1326,7 @@ impl NoteView {
                         }
                     }
                     Err(error) => {
+                        this.retitle_summaries = false;
                         this.rename_pending = false;
                         this.rename_error = true;
                         this.message =
