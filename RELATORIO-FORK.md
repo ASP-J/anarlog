@@ -143,3 +143,11 @@ Pontos de conflito prováveis no rebase: `workspace/open_note.rs` (cabeçalho e 
 
 - Branch `feat/joao-zero-bala` limpa e igual a `origin` (commit `8716bd328e`); `~/Applications/Anarlog Joao.app` é o build das 13:25 com esse código.
 - `/Applications/Anarlog.app` aparece como **2.0.3**: foi o atualizador oficial do próprio app (às 13:02, deixando `Anarlog.previous-…` ao lado), não o fork. O fork continua baseado no código 2.0.2 + `main` do upstream do dia 27/11; para alinhar, siga a seção acima.
+
+## Atualização com o upstream (28/11, noite)
+
+- Merge de `upstream/main` (Desktop **2.0.3** + alinhamento de PostHog/Sentry do app nativo). Conflitos em `meeting/tests.rs` (ficaram os dois testes) e `open_note/summary.rs` (o resumo automático usa a função nova do upstream e continua exportando o mapa mental).
+- PostHog e Sentry seguem desligados no fork: os dois só iniciam com canal compilado **e** chave embutida, e o build do fork não tem nenhum dos dois. O `build-fork.sh` agora apaga `ANARLOG_CHANNEL`, `POSTHOG_API_KEY` e `SENTRY_DSN` do ambiente antes de compilar.
+- `cargo test --locked` → 669 + 17 + 1 passando; `cargo clippy --locked --all-targets -- -D warnings` limpo. Os testes precisam do `packaging/fork/swift-shim` no `PATH` (senão as pontes Swift não linkam no Xcode 27).
+- Dicionário pt-BR: nenhum texto novo de interface faltando depois do merge.
+- O app passa a ser montado como 2.0.3; cópia do app e do banco anteriores em `/Volumes/SSD960/devinho-saidas/2026-11-28/anarlog-fork/merge-upstream/backup-antes/`.

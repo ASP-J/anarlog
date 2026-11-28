@@ -13,7 +13,7 @@ FORK_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="$(cd "$FORK_DIR/../.." && pwd)"
 REPO="$(cd "$APP_DIR/../.." && pwd)"
 PROFILE="${PROFILE:-release}"
-VERSION="${VERSION:-2.0.2}"
+VERSION="${VERSION:-2.0.3}"
 NAME="Anarlog Joao"
 IDENTIFIER="com.asp-j.anarlog"
 # The build cache is tens of GB; CARGO_TARGET_DIR can point it at another disk.
@@ -24,6 +24,9 @@ cd "$APP_DIR"
 export PATH="$FORK_DIR/swift-shim:$PATH"
 export ANARLOG_SANDBOX_DIR="Library/Application Support/anarlog-joao"
 export APP_VERSION="$VERSION"
+# Telemetry stays off: without a channel and without these keys compiled in, PostHog and
+# Sentry never start. Drop them here so a value in the caller's shell cannot bake one in.
+unset ANARLOG_CHANNEL POSTHOG_API_KEY SENTRY_DSN
 # Swift bridge crates only link when built with debuginfo (see Cargo.toml).
 export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 # The interface is translated while building: translate.py rewrites the string literals of
