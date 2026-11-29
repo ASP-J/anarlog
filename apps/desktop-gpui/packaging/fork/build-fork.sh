@@ -61,11 +61,11 @@ cp "$TARGET/$PROFILE/desktop-gpui" "$OUT/Contents/MacOS/anarlog-joao"
 if [ -f "$TARGET/$PROFILE/mlx.metallib" ]; then
     cp "$TARGET/$PROFILE/mlx.metallib" "$OUT/Contents/MacOS/"
 fi
-cp "$REPO/apps/desktop/src-tauri/icons/stable/icon.icns" "$OUT/Contents/Resources/AppIcon.icns"
-cp -R "$REPO/apps/desktop/src-tauri/resources/notification-icons" "$OUT/Contents/Resources/"
+cp "$APP_DIR/packaging/icons/stable/icon.icns" "$OUT/Contents/Resources/AppIcon.icns"
+cp -R "$APP_DIR/packaging/resources/notification-icons" "$OUT/Contents/Resources/"
 # The app icons Settings can switch between, under the names the binary looks for.
 mkdir -p "$OUT/Contents/Resources/icons"
-for icon in "$REPO"/apps/desktop/src-tauri/resources/*/AppIcon.icns; do
+for icon in "$APP_DIR"/packaging/resources/*/AppIcon.icns; do
     cp "$icon" "$OUT/Contents/Resources/icons/$(basename "$(dirname "$icon")").icns"
 done
 # SwiftPM resource bundles of the on-device transcription packages; without a copy here
@@ -111,6 +111,6 @@ PLIST
 
 # Ad-hoc signature with shipping's entitlements, so macOS can grant microphone access.
 codesign --force --deep --sign - \
-    --entitlements "$REPO/apps/desktop/src-tauri/Entitlements.plist" "$OUT"
+    --entitlements "$APP_DIR/packaging/Entitlements.plist" "$OUT"
 codesign --verify --strict "$OUT"
 echo "Built: $OUT"

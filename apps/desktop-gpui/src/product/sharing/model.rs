@@ -8,6 +8,11 @@ use desktop_runtime::SessionId;
 use gpui::{App, Global};
 use serde_json::Value;
 
+use super::attachments::{
+    SessionShareAttachment, is_attachment_shareable, match_shared_attachments_to_local,
+};
+use crate::product::cloud::shared_view::SharedNoteAttachment;
+
 /// Ordered from least to most access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Capability {
@@ -37,10 +42,11 @@ impl Capability {
     }
 
     pub fn label(self) -> &'static str {
+        let locale = crate::i18n::active_locale();
         match self {
-            Self::Viewer => "Can view",
-            Self::Commenter => "Can comment",
-            Self::Editor => "Can edit",
+            Self::Viewer => crate::i18n::t_static(locale, "Can view"),
+            Self::Commenter => crate::i18n::t_static(locale, "Can comment"),
+            Self::Editor => crate::i18n::t_static(locale, "Can edit"),
         }
     }
 
@@ -92,19 +98,21 @@ impl AccessEntry {
         contact
             .filter(|name| !name.is_empty())
             .or(self.email.as_deref())
-            .unwrap_or("Anarlog user")
+            .unwrap_or_else(|| crate::i18n::t_static(crate::i18n::active_locale(), "Anarlog user"))
             .to_owned()
     }
 
     /// `AccessEntryRow`'s second line.
     pub fn detail(&self, contact: Option<&str>) -> String {
+        let locale = crate::i18n::active_locale();
         match (contact.filter(|name| !name.is_empty()), &self.email) {
             (Some(_), Some(email)) => email.to_string(),
             _ => match self.kind {
-                EntryKind::Grant => "Anarlog member".into(),
-                EntryKind::Invitation => "Invitation pending".into(),
+                EntryKind::Grant => crate::i18n::t_static(locale, "Anarlog member").into(),
+                EntryKind::Invitation => crate::i18n::t_static(locale, "Invitation pending").into(),
                 EntryKind::Request => {
-                    format!("Requested {}", self.capability.label().to_lowercase())
+                    let capability = self.capability.label().to_lowercase();
+                    crate::i18n::tf_for(locale, "Requested {0}", &[("0", &capability)]).to_string()
                 }
             },
         }
@@ -147,15 +155,23 @@ impl GeneralAccess {
     }
 
     pub fn label(&self, workspaces: &[ShareWorkspace]) -> String {
+        let locale = crate::i18n::active_locale();
         match self {
-            Self::Restricted => "Only people invited".into(),
+            Self::Restricted => crate::i18n::t_static(locale, "Only people invited").into(),
             Self::Workspace(id) => workspaces
                 .iter()
                 .find(|workspace| &workspace.id == id)
-                .map(|workspace| format!("Everyone in {}", workspace.name))
+                .map(|workspace| {
+                    crate::i18n::tf_for(
+                        locale,
+                        "Everyone in {workspaceLabel}",
+                        &[("workspaceLabel", workspace.name.as_ref())],
+                    )
+                    .to_string()
+                })
                 .unwrap_or_default(),
-            Self::Link => "Anyone with the link".into(),
-            Self::Public => "Public on the web".into(),
+            Self::Link => crate::i18n::t_static(locale, "Anyone with the link").into(),
+            Self::Public => crate::i18n::t_static(locale, "Public on the web").into(),
         }
     }
 }
@@ -176,6 +192,79 @@ pub struct ManagedShare {
     pub has_active_link: bool,
     pub access: Arc<[AccessEntry]>,
     pub conflict: bool,
+}
+
+/// One local attachment exposed in the share popover's attachment controls (e.g. "Share audio").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShareAttachmentItem {
+    pub id: Arc<str>,
+    pub filename: Arc<str>,
+    pub source_type: Arc<str>,
+    pub included: bool,
+    pub available: bool,
+    pub local_present: bool,
+}
+
+/// Derives the "Share audio" toggle item (`SessionAttachmentControls`) from local session
+/// attachments, currently published shared attachments, and an optional recording-specific
+/// published ID (`published_audio_id`) when the local `session_audio` row was tombstoned or
+/// deleted. Never matches arbitrary `audio/*` attachments by MIME type.
+pub fn share_audio_item(
+    local_attachments: &[SessionShareAttachment],
+    shared_attachments: &[SharedNoteAttachment],
+    published_audio_id: Option<&str>,
+) -> Option<ShareAttachmentItem> {
+    let local_to_shared = match_shared_attachments_to_local(local_attachments, shared_attachments);
+    if let Some(audio) = local_attachments
+        .iter()
+        .find(|attachment| attachment.source_type == "session_audio")
+    {
+        let included = local_to_shared.contains_key(&audio.id);
+        if included || audio.local_present {
+            return Some(ShareAttachmentItem {
+                id: audio.id.as_str().into(),
+                filename: audio.filename.as_str().into(),
+                source_type: audio.source_type.as_str().into(),
+                included,
+                available: is_attachment_shareable(audio),
+                local_present: audio.local_present,
+            });
+        }
+    }
+
+    let published_id = published_audio_id?;
+    let mapped_shared_ids: std::collections::HashSet<&str> =
+        local_to_shared.values().map(String::as_str).collect();
+    if mapped_shared_ids.contains(published_id) {
+        return None;
+    }
+    let published_audio = shared_attachments
+        .iter()
+        .find(|attachment| attachment.id == published_id)?;
+    Some(ShareAttachmentItem {
+        id: published_audio.id.as_str().into(),
+        filename: published_audio.filename.as_str().into(),
+        source_type: "session_audio".into(),
+        included: true,
+        available: false,
+        local_present: false,
+    })
+}
+
+/// Share popover commands, extending cloud share mutations with attachment toggling.
+#[derive(Clone, Debug)]
+pub enum ShareCommand {
+    Cloud(crate::product::cloud::ShareCommand),
+    ToggleAttachment {
+        attachment_id: Arc<str>,
+        included: bool,
+    },
+}
+
+impl From<crate::product::cloud::ShareCommand> for ShareCommand {
+    fn from(command: crate::product::cloud::ShareCommand) -> Self {
+        Self::Cloud(command)
+    }
 }
 
 /// The share state last loaded for each note, so reopening the popover shows it immediately.
@@ -461,5 +550,77 @@ mod tests {
             default_general_access("participants", &workspaces),
             GeneralAccess::Restricted
         );
+    }
+
+    #[test]
+    fn share_audio_item_tracks_local_availability_and_published_inclusion() {
+        let sha = "a".repeat(64);
+        let absent_audio = SessionShareAttachment {
+            id: "audio-1".into(),
+            filename: "audio.ogg".into(),
+            content_type: "audio/ogg".into(),
+            size_bytes: 1024,
+            sha256: sha.clone(),
+            source_type: "session_audio".into(),
+            source_id: "primary".into(),
+            cloud_sync_enabled: false,
+            cloud_object_key: String::new(),
+            local_present: false,
+        };
+        assert_eq!(
+            share_audio_item(std::slice::from_ref(&absent_audio), &[], None),
+            None
+        );
+
+        let present_audio = SessionShareAttachment {
+            local_present: true,
+            ..absent_audio.clone()
+        };
+        let item = share_audio_item(std::slice::from_ref(&present_audio), &[], None).unwrap();
+        assert!(!item.included);
+        assert!(item.available);
+        assert!(item.local_present);
+
+        let published = vec![SharedNoteAttachment {
+            id: "11111111-1111-4111-8111-111111111111".into(),
+            filename: "audio.ogg".into(),
+            content_type: "audio/ogg".into(),
+            size_bytes: 1024,
+            sha256: sha.clone(),
+        }];
+        let included_item = share_audio_item(&[present_audio], &published, None).unwrap();
+        assert!(included_item.included);
+        assert!(included_item.available);
+
+        // Already-shared audio remains visible for unsharing even if evicted locally.
+        let unshare_only = share_audio_item(&[absent_audio], &published, None).unwrap();
+        assert!(unshare_only.included);
+        assert!(!unshare_only.available);
+
+        // Already-shared audio remains unshareable by its known recording published ID after local deletion.
+        let deleted_local_unshare = share_audio_item(
+            &[],
+            &published,
+            Some("11111111-1111-4111-8111-111111111111"),
+        )
+        .unwrap();
+        assert_eq!(
+            deleted_local_unshare.id.as_ref(),
+            "11111111-1111-4111-8111-111111111111"
+        );
+        assert!(deleted_local_unshare.included);
+        assert!(!deleted_local_unshare.available);
+        assert!(!deleted_local_unshare.local_present);
+
+        // Unrelated deleted local audio/* attachment (e.g. an MP3 note upload) without a known
+        // recording published ID must NOT appear as "Share audio".
+        let published_mp3 = vec![SharedNoteAttachment {
+            id: "22222222-2222-4222-8222-222222222222".into(),
+            filename: "voice-memo.mp3".into(),
+            content_type: "audio/mpeg".into(),
+            size_bytes: 2048,
+            sha256: sha,
+        }];
+        assert_eq!(share_audio_item(&[], &published_mp3, None), None);
     }
 }

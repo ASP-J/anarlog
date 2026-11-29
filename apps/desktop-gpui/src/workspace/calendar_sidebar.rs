@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
     sync::Arc,
     time::Duration,
@@ -25,6 +25,7 @@ use super::{
     mutations::{statement, transaction},
     resource_list::{dialog_button, glass_dialog, modal},
 };
+use crate::product::local::calendar::CalendarSyncIssue;
 use crate::ui::a11y::Accessible;
 use crate::ui::theme::{Theme, theme};
 
@@ -89,31 +90,53 @@ pub struct CalendarGroup {
     /// The account the group's calendars came from, when known.
     pub connection: Arc<str>,
     pub calendars: Vec<CalendarRow>,
+    pub issue: Option<CalendarSyncIssue>,
 }
 
 const SUBSCRIBED: &str = "Subscribed Calendars";
 
 /// Groups a provider's calendars by account/source like the shipping sidebar.
 pub fn groups(provider: Provider, rows: &[CalendarRow]) -> Vec<CalendarGroup> {
+    groups_with_issues(provider, rows, &[], &BTreeMap::new())
+}
+
+/// Groups a provider's calendars by account/source and attaches per-connection sync issues,
+/// matching shipping's `useOAuthCalendarSelection`.
+pub fn groups_with_issues(
+    provider: Provider,
+    rows: &[CalendarRow],
+    connections: &[Connection],
+    issues: &BTreeMap<String, CalendarSyncIssue>,
+) -> Vec<CalendarGroup> {
     let rows = rows
         .iter()
         .filter(|row| &*row.provider == provider.id())
         .collect::<Vec<_>>();
-    let sources = rows
-        .iter()
-        .filter(|row| !row.source.is_empty() && !row.connection.is_empty())
-        .map(|row| (row.connection.clone(), row.source.clone()))
-        .collect::<HashMap<_, _>>();
-    let named = rows
-        .iter()
-        .filter_map(|row| {
-            (!row.source.is_empty())
-                .then(|| row.source.clone())
-                .or_else(|| sources.get(&row.connection).cloned())
-        })
-        .collect::<HashSet<_>>();
-    let single = (named.len() == 1)
-        .then(|| named.iter().next().cloned())
+    let mut source_by_connection = HashMap::<Arc<str>, Arc<str>>::new();
+    let mut owner_by_source = HashMap::<Arc<str>, Option<Arc<str>>>::new();
+    let mut named_sources = HashSet::<Arc<str>>::new();
+    for row in &rows {
+        if row.source.is_empty() {
+            continue;
+        }
+        named_sources.insert(row.source.clone());
+        if row.connection.is_empty() {
+            continue;
+        }
+        source_by_connection.insert(row.connection.clone(), row.source.clone());
+        match owner_by_source.entry(row.source.clone()) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(Some(row.connection.clone()));
+            }
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                if entry.get().as_ref() != Some(&row.connection) {
+                    entry.insert(None);
+                }
+            }
+        }
+    }
+    let single = (named_sources.len() == 1)
+        .then(|| named_sources.iter().next().cloned())
         .flatten();
     let mut groups = Vec::<CalendarGroup>::new();
     for row in rows {
@@ -122,30 +145,86 @@ pub fn groups(provider: Provider, rows: &[CalendarRow]) -> Vec<CalendarGroup> {
         } else if !provider.cloud() {
             "Apple Calendar".into()
         } else {
-            sources
+            source_by_connection
                 .get(&row.connection)
                 .cloned()
                 .or_else(|| single.clone())
                 .unwrap_or_else(|| provider.name().into())
         };
-        let index = match groups.iter().position(|group| group.source == source) {
+        let connection = if !provider.cloud() || !row.connection.is_empty() {
+            row.connection.clone()
+        } else {
+            owner_by_source
+                .get(&source)
+                .and_then(|owner| owner.clone())
+                .unwrap_or_else(|| "".into())
+        };
+        let index = match groups
+            .iter()
+            .position(|group| group.connection == connection && group.source == source)
+        {
             Some(index) => index,
             None => {
                 groups.push(CalendarGroup {
                     source,
-                    connection: "".into(),
+                    connection,
                     calendars: vec![],
+                    issue: None,
                 });
                 groups.len() - 1
             }
         };
-        if groups[index].connection.is_empty() {
-            groups[index].connection = row.connection.clone();
-        }
         groups[index].calendars.push(row.clone());
     }
     if !provider.cloud() {
         groups.sort_by_key(|group| &*group.source == SUBSCRIBED);
+        if let Some(&issue) = issues.get("apple:apple") {
+            if let Some(group) = groups.first_mut() {
+                group.issue = Some(issue);
+            } else {
+                groups.push(CalendarGroup {
+                    source: "Apple Calendar".into(),
+                    connection: "apple".into(),
+                    calendars: vec![],
+                    issue: Some(issue),
+                });
+            }
+        }
+    } else {
+        for connection in connections {
+            if connection.provider != provider {
+                continue;
+            }
+            let key = format!("{}:{}", provider.id(), connection.id);
+            let Some(&issue) = issues.get(&key) else {
+                continue;
+            };
+            let account = connection.account_identity.as_deref();
+            let matching: Vec<usize> = groups
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.connection == connection.id)
+                .map(|(index, _)| index)
+                .collect();
+            let target = matching
+                .iter()
+                .copied()
+                .find(|&index| account == Some(&*groups[index].source))
+                .or_else(|| (matching.len() == 1).then(|| matching[0]));
+            if let Some(index) = target {
+                groups[index].issue = Some(issue);
+            } else {
+                groups.push(CalendarGroup {
+                    source: connection
+                        .account_identity
+                        .clone()
+                        .unwrap_or_else(|| provider.name().into()),
+                    connection: connection.id.clone(),
+                    calendars: vec![],
+                    issue: Some(issue),
+                });
+            }
+        }
     }
     groups
 }
@@ -550,7 +629,9 @@ impl CalendarSidebar {
             let _ = this.update(cx, |this, cx| {
                 this.opening = None;
                 if result.is_err() {
-                    this.message = "Could not start the integration setup. Try again.".into();
+                    this.message =
+                        crate::i18n::t("Could not start the integration setup. Try again.", cx)
+                            .into();
                 }
                 cx.notify();
             });
@@ -613,11 +694,15 @@ impl CalendarSidebar {
 
     fn provider_menu(&self, provider: Provider, cx: &App) -> Vec<MenuItem> {
         if self.can_add_account(provider, cx) {
-            vec![MenuItem::new(format!("Add {} account", provider.name()))]
+            vec![MenuItem::new(crate::i18n::tf(
+                "Add {0} account",
+                &[("0", provider.name())],
+                cx,
+            ))]
         } else if provider == Provider::Apple && self.apple_access == AppleAccess::Authorized {
             vec![
-                MenuItem::new("Reconnect").disabled(self.apple_pending),
-                MenuItem::new("Disconnect").disabled(self.apple_pending),
+                MenuItem::new(crate::i18n::t("Reconnect", cx)).disabled(self.apple_pending),
+                MenuItem::new(crate::i18n::t("Disconnect", cx)).disabled(self.apple_pending),
             ]
         } else {
             vec![]
@@ -765,6 +850,11 @@ impl CalendarSidebar {
                     )
                     .map(|row| {
                         if needs_permission {
+                            let connect = crate::i18n::tf_resolved(
+                                "Connect {0}",
+                                &[("0", provider.name())],
+                                cx,
+                            );
                             row.child(
                                 Self::round_button(
                                     SharedString::from(format!(
@@ -773,7 +863,8 @@ impl CalendarSidebar {
                                     )),
                                     colors,
                                 )
-                                .a11y_button(format!("Connect {}", provider.name()))
+                                .a11y_button(connect.0)
+                                .a11y_language(connect.1)
                                 .when(self.apple_pending, |button| button.opacity(0.5))
                                 .child(plus(self.apple_pending))
                                 .on_click(cx.listener(
@@ -785,6 +876,11 @@ impl CalendarSidebar {
                             )
                         } else if add_button {
                             let busy = self.opening == Some((provider, Flow::Connect));
+                            let (add_text, add_locale) = crate::i18n::tf_resolved(
+                                "Add {0} account",
+                                &[("0", provider.name())],
+                                cx,
+                            );
                             row.child(
                                 Self::round_button(
                                     SharedString::from(format!(
@@ -793,7 +889,8 @@ impl CalendarSidebar {
                                     )),
                                     colors,
                                 )
-                                .a11y_button(format!("Add {} account", provider.name()))
+                                .a11y_button(add_text)
+                                .a11y_language(add_locale)
                                 .when(self.opening.is_some(), |button| button.opacity(0.5))
                                 .child(plus(busy))
                                 .on_click(cx.listener(
@@ -804,12 +901,15 @@ impl CalendarSidebar {
                                 )),
                             )
                         } else if menu_button {
+                            let actions =
+                                crate::i18n::t_resolved("Open calendar account actions", cx);
                             row.child(
                                 Self::round_button(
                                     SharedString::from(format!("calendar-more:{}", provider.id())),
                                     colors,
                                 )
-                                .a11y_button("Open calendar account actions")
+                                .a11y_button(actions.text)
+                                .a11y_language(actions.locale)
                                 .invisible()
                                 .group_hover(group.clone(), |style| style.visible())
                                 .child(
@@ -888,11 +988,13 @@ impl CalendarSidebar {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let content = div().pb_3().text_sm();
+        let issues = self.sync.read(cx).sync_issues();
         if !provider.cloud() {
-            let groups = groups(provider, &self.calendars);
+            let groups = groups_with_issues(provider, &self.calendars, &[], &issues);
             return content.child(self.selection(provider, groups, &[], colors, cx));
         }
-        let label = format!("Connect {} Calendar", provider.name());
+        let (label_text, label_locale) =
+            crate::i18n::tf_resolved("Connect {0} Calendar", &[("0", provider.name())], cx);
         if !self.signed_in {
             return content.child(
                 div().pt_1().pb_2().flex().child(
@@ -901,7 +1003,7 @@ impl CalendarSidebar {
                         .line_height(px(20.))
                         .text_color(colors.muted_foreground)
                         .opacity(0.5)
-                        .child(label),
+                        .child(label_text),
                 ),
             );
         }
@@ -916,14 +1018,14 @@ impl CalendarSidebar {
                         .line_height(px(20.))
                         .underline()
                         .text_color(colors.muted_foreground)
-                        .child(label)
+                        .child(label_text)
                         .child(div().absolute().inset_0().occlude()),
                 ),
             );
         }
         let connections = self.connections(provider, cx);
         if let Some(connections) = connections.clone().filter(|list| !list.is_empty()) {
-            let groups = groups(provider, &self.calendars);
+            let groups = groups_with_issues(provider, &self.calendars, &connections, &issues);
             return content.child(
                 div()
                     .flex()
@@ -947,15 +1049,17 @@ impl CalendarSidebar {
                     .text_xs()
                     .line_height(px(20.))
                     .text_color(rgb(RED_600))
-                    .child("Failed to load integration status"),
+                    .child(crate::i18n::t("Failed to load integration status", cx)),
             );
         }
         let busy = self.opening == Some((provider, Flow::Connect));
         content.child(
-            div().pt_1().pb_2().flex().child(
+            div().pt_1().pb_2().flex().child(crate::i18n::locale_scope(
+                SharedString::from(format!("calendar-connect-link-locale:{}", provider.id())),
+                label_locale,
                 Self::link(
                     SharedString::from(format!("calendar-connect-link:{}", provider.id())),
-                    label,
+                    label_text,
                     colors.muted_foreground,
                     colors.foreground,
                     busy,
@@ -964,7 +1068,7 @@ impl CalendarSidebar {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.start_flow(provider, Flow::Connect, None, cx)
                 })),
-            ),
+            )),
         )
     }
 
@@ -977,6 +1081,8 @@ impl CalendarSidebar {
         let provider = connection.provider;
         let (reconnect, disconnect) = (connection.id.clone(), connection.id.clone());
         let opening = self.opening.is_some();
+        let reconnect_label = crate::i18n::t_resolved("Reconnect", cx);
+        let disconnect_label = crate::i18n::t_resolved("Disconnect", cx);
         div()
             .flex()
             .flex_col()
@@ -991,9 +1097,10 @@ impl CalendarSidebar {
                     .line_height(px(16.))
                     .text_color(rgb(AMBER_700))
                     .child(div().size(px(10.)).bg(rgb(AMBER_500)))
-                    .child(format!(
-                        "Reconnect required for {} Calendar",
-                        provider.name()
+                    .child(crate::i18n::tf(
+                        "Reconnect required for {0} Calendar",
+                        &[("0", provider.name())],
+                        cx,
                     )),
             )
             .when_some(connection.error.clone(), |view, error| {
@@ -1010,10 +1117,12 @@ impl CalendarSidebar {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
+                    .child(crate::i18n::locale_scope(
+                        SharedString::from(format!("calendar-reconnect-locale:{}", connection.id)),
+                        reconnect_label.locale,
                         Self::link(
                             SharedString::from(format!("calendar-reconnect:{}", connection.id)),
-                            "Reconnect",
+                            reconnect_label.text,
                             colors.muted_foreground,
                             colors.foreground,
                             self.opening == Some((provider, Flow::Reconnect)),
@@ -1022,7 +1131,7 @@ impl CalendarSidebar {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.start_flow(provider, Flow::Reconnect, Some(reconnect.clone()), cx)
                         })),
-                    )
+                    ))
                     .child(
                         div()
                             .text_xs()
@@ -1030,10 +1139,12 @@ impl CalendarSidebar {
                             .text_color(colors.muted_foreground)
                             .child("or"),
                     )
-                    .child(
+                    .child(crate::i18n::locale_scope(
+                        SharedString::from(format!("calendar-disconnect-locale:{}", connection.id)),
+                        disconnect_label.locale,
                         Self::link(
                             SharedString::from(format!("calendar-disconnect:{}", connection.id)),
-                            "Disconnect",
+                            disconnect_label.text,
                             rgb(RED_500).into(),
                             rgb(RED_700).into(),
                             self.opening == Some((provider, Flow::Disconnect)),
@@ -1047,7 +1158,7 @@ impl CalendarSidebar {
                                 cx,
                             )
                         })),
-                    ),
+                    )),
             )
     }
 
@@ -1093,18 +1204,20 @@ impl CalendarSidebar {
                         .line_height(px(16.))
                         .text_color(colors.muted_foreground)
                         .child(if loading {
-                            "Loading calendars..."
+                            crate::i18n::t("Loading calendars...", cx)
                         } else {
-                            "No calendars found"
+                            crate::i18n::t("No calendars found", cx)
                         })
                         .when(!loading, |row| {
+                            let refresh = crate::i18n::t_resolved("Refresh calendars", cx);
                             row.child(
                                 div()
                                     .id(SharedString::from(format!(
                                         "calendar-refresh:{}",
                                         provider.id()
                                     )))
-                                    .a11y_button("Refresh calendars")
+                                    .a11y_button(refresh.text)
+                                    .a11y_language(refresh.locale)
                                     .p_1()
                                     .cursor_pointer()
                                     .hover(move |style| style.bg(colors.accent))
@@ -1121,13 +1234,7 @@ impl CalendarSidebar {
                         }),
                 );
         }
-        // The account behind each group, matched like shipping's `ConnectedContent`.
-        let sources = self
-            .calendars
-            .iter()
-            .filter(|row| !row.source.is_empty() && !row.connection.is_empty())
-            .map(|row| (row.connection.clone(), row.source.clone()))
-            .collect::<HashMap<_, _>>();
+        let loading = self.sync.read(cx).status() == SyncStatus::Syncing;
         let multiple = groups.len() > 1;
         div()
             .flex()
@@ -1136,17 +1243,64 @@ impl CalendarSidebar {
             .children(groups.into_iter().enumerate().map(|(index, group)| {
                 let account = connections
                     .iter()
-                    .find(|connection| {
-                        connection.id == group.connection
-                            || sources.get(&connection.id) == Some(&group.source)
-                    })
+                    .find(|connection| connection.id == group.connection)
                     .map(|connection| connection.id.clone());
+                let issue = group.issue;
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .when(multiple || account.is_some(), |view| {
+                    .when(issue.is_some() || multiple || account.is_some(), |view| {
                         view.child(self.group_header(provider, index, &group, account, colors, cx))
+                    })
+                    .when_some(issue, |view, issue| {
+                        let refresh = crate::i18n::t_resolved("Refresh calendars", cx);
+                        view.child(
+                            div()
+                                .flex()
+                                .items_start()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .line_height(px(16.))
+                                        .text_color(rgb(AMBER_700))
+                                        .child(issue.message()),
+                                )
+                                .child(crate::i18n::locale_scope(
+                                    SharedString::from(format!(
+                                        "calendar-issue-refresh-locale:{}:{index}",
+                                        provider.id()
+                                    )),
+                                    refresh.locale,
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "calendar-issue-refresh:{}:{index}",
+                                            provider.id()
+                                        )))
+                                        .a11y_button(refresh.text)
+                                        .a11y_disabled(loading)
+                                        .p_1()
+                                        .flex_shrink_0()
+                                        .when(loading, |button| button.opacity(0.5))
+                                        .when(!loading, |button| {
+                                            button
+                                                .cursor_pointer()
+                                                .hover(move |style| style.bg(colors.accent))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.refresh_calendars(cx)
+                                                }))
+                                        })
+                                        .child(
+                                            svg()
+                                                .path("workspace/RefreshIcon.svg")
+                                                .size(px(12.))
+                                                .text_color(colors.muted_foreground),
+                                        ),
+                                )),
+                        )
                     })
                     .children(
                         group
@@ -1200,9 +1354,11 @@ impl CalendarSidebar {
                             )
                         }),
                     )
-                    .child(
+                    .child({
+                        let actions = crate::i18n::t_resolved("Open calendar account actions", cx);
                         Self::round_button(name.clone(), colors)
-                            .a11y_button("Open calendar account actions")
+                            .a11y_button(actions.text)
+                            .a11y_language(actions.locale)
                             .invisible()
                             .group_hover(name, |style| style.visible())
                             .child(
@@ -1217,8 +1373,8 @@ impl CalendarSidebar {
                                     Menu::Account(provider, account.clone()),
                                     cx,
                                 )
-                            })),
-                    )
+                            }))
+                    })
             })
     }
 
@@ -1231,16 +1387,14 @@ impl CalendarSidebar {
         let enabled = self.pending.get(&row.id).copied().unwrap_or(row.enabled);
         let color = parse_color(&row.color).unwrap_or_else(|| rgb(0x888888).into());
         let target = row.clone();
+        let row_name = if row.name.is_empty() {
+            crate::i18n::t_shared("Untitled", cx)
+        } else {
+            SharedString::from(row.name.clone())
+        };
         div()
             .id(SharedString::from(format!("calendar-toggle:{}", row.id)))
-            .a11y_checkbox(
-                if row.name.is_empty() {
-                    SharedString::from("Untitled")
-                } else {
-                    SharedString::from(row.name.clone())
-                },
-                enabled,
-            )
+            .a11y_checkbox(row_name.clone(), enabled)
             .w_full()
             .py_1()
             .pr_2()
@@ -1274,18 +1428,21 @@ impl CalendarSidebar {
                     .text_sm()
                     .line_height(px(20.))
                     .text_color(colors.foreground)
-                    .child(if row.name.is_empty() {
-                        SharedString::from("Untitled")
-                    } else {
-                        SharedString::from(row.name.clone())
-                    }),
+                    .child(row_name),
             )
     }
 
     /// Shipping's `AppleCalendarPermissionDialog`.
     fn permission_dialog(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let colors = theme(window);
-        let text = |weight: FontWeight, content: &'static str| {
+        let title = crate::i18n::t_resolved("Apple Calendar access is off", cx);
+        let body = crate::i18n::t(
+            "Turn on Anarlog in System Settings → Privacy & Security → Calendars, then return here.",
+            cx,
+        );
+        let cancel = crate::i18n::t_resolved("Cancel", cx);
+        let open_settings = crate::i18n::t_resolved("Open Settings", cx);
+        let text = |weight: FontWeight, content: SharedString| {
             div()
                 .w_full()
                 .text_center()
@@ -1296,54 +1453,74 @@ impl CalendarSidebar {
         };
         modal(
             window,
-            glass_dialog(colors)
-                .a11y_dialog("Apple Calendar access is off")
-                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                    this.permission_dialog = false;
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_2()
-                        .child(text(FontWeight::SEMIBOLD, "Apple Calendar access is off").line_height(px(20.)))
-                        .child(
-                            text(
-                                FontWeight::NORMAL,
-                                "Turn on Anarlog in System Settings → Privacy & Security → Calendars, then return here.",
+            crate::i18n::locale_scope(
+                "calendar-permission-dialog-locale",
+                title.locale,
+                glass_dialog(colors)
+                    .a11y_dialog(title.text)
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                        this.permission_dialog = false;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                text(FontWeight::SEMIBOLD, SharedString::new_static(title.text))
+                                    .line_height(px(20.)),
                             )
-                            .line_height(px(13. * 1.36)),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(
-                            dialog_button("dialog-cancel", "Cancel", false, colors)
+                            .child(
+                                text(FontWeight::NORMAL, SharedString::new_static(body))
+                                    .line_height(px(13. * 1.36)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                dialog_button(
+                                    "dialog-cancel",
+                                    crate::i18n::t("Cancel", cx),
+                                    false,
+                                    colors,
+                                )
+                                .a11y_language(cancel.locale)
                                 .flex_1()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.permission_dialog = false;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            dialog_button("dialog-open-settings", "Open Settings", false, colors)
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.permission_dialog = false;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                dialog_button(
+                                    "dialog-open-settings",
+                                    crate::i18n::t("Open Settings", cx),
+                                    false,
+                                    colors,
+                                )
+                                .a11y_language(open_settings.locale)
                                 .flex_1()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.permission_dialog = false;
-                                    if let Some(services) = this.services(cx)
-                                        && let Err(error) = services.open_apple_settings()
-                                    {
-                                        this.message = error.to_string();
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .into_any_element(),
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.permission_dialog = false;
+                                        if let Some(services) = this.services(cx)
+                                            && let Err(error) = services.open_apple_settings()
+                                        {
+                                            this.message = error.to_string();
+                                        }
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    ),
+            )
+            .into_any_element(),
         )
     }
 }
@@ -1392,7 +1569,10 @@ impl Render for CalendarSidebar {
         let menu = self.menu.clone().map(|(position, menu)| {
             let items = match &menu {
                 Menu::Provider(provider) => self.provider_menu(*provider, cx),
-                Menu::Account(..) => vec![MenuItem::new("Reconnect"), MenuItem::new("Disconnect")],
+                Menu::Account(..) => vec![
+                    MenuItem::new(crate::i18n::t("Reconnect", cx)),
+                    MenuItem::new(crate::i18n::t("Disconnect", cx)),
+                ],
             };
             context_menu(
                 "calendar-sidebar-menu",
@@ -1423,10 +1603,12 @@ impl Render for CalendarSidebar {
                     .pr_1()
                     .pl(crate::zoom::window_controls_gutter(cx))
                     .pt(crate::zoom::window_controls_top(cx))
-                    .child(
+                    .child({
+                        let go_home = crate::i18n::t_resolved("Go home", cx);
                         div()
                             .id("calendar-back")
-                            .a11y_button("Go home")
+                            .a11y_button(go_home.text)
+                            .a11y_language(go_home.locale)
                             .group("calendar-back")
                             .size(px(28.))
                             .flex()
@@ -1445,8 +1627,8 @@ impl Render for CalendarSidebar {
                                     .group_hover("calendar-back", move |style| {
                                         style.text_color(colors.foreground)
                                     }),
-                            ),
-                    ),
+                            )
+                    }),
             )
             .child(
                 div()
@@ -1523,5 +1705,104 @@ mod tests {
         assert_eq!(&*groups[0].source, "me@example.com");
         assert_eq!(groups[0].calendars.len(), 3);
         assert_eq!(&*groups[0].connection, "c1");
+    }
+
+    #[test]
+    fn sync_issues_attach_to_unambiguous_groups_and_split_ambiguous_ones() {
+        let connection = |id: &str, identity: Option<&str>| Connection {
+            provider: Provider::Outlook,
+            id: id.into(),
+            account_identity: identity.map(Into::into),
+            reconnect_required: false,
+            error: None,
+        };
+        let issues = BTreeMap::from([(
+            "outlook:conn-1".into(),
+            CalendarSyncIssue::OutlookMailboxUnavailable,
+        )]);
+
+        // Before discovery: creates an account group showing the issue.
+        let before_discovery = groups_with_issues(
+            Provider::Outlook,
+            &[],
+            &[connection("conn-1", Some("Work account"))],
+            &issues,
+        );
+        assert_eq!(before_discovery.len(), 1);
+        assert_eq!(&*before_discovery[0].source, "Work account");
+        assert_eq!(
+            before_discovery[0].issue,
+            Some(CalendarSyncIssue::OutlookMailboxUnavailable)
+        );
+
+        // Single existing group for the connection attaches the issue even if source differs.
+        let single = groups_with_issues(
+            Provider::Outlook,
+            &[row("cal-1", "outlook", "Alex Rivera", "conn-1")],
+            &[connection("conn-1", Some("alex@example.com"))],
+            &issues,
+        );
+        assert_eq!(single.len(), 1);
+        assert_eq!(&*single[0].source, "Alex Rivera");
+        assert_eq!(
+            single[0].issue,
+            Some(CalendarSyncIssue::OutlookMailboxUnavailable)
+        );
+
+        // Multiple owner groups sharing a connection with no identity match split out the warning.
+        let ambiguous = groups_with_issues(
+            Provider::Outlook,
+            &[
+                row("cal-shared", "outlook", "Jordan Lee", "conn-1"),
+                row("cal-own", "outlook", "Alex Rivera", "conn-1"),
+            ],
+            &[connection("conn-1", Some("alex@example.com"))],
+            &issues,
+        );
+        assert_eq!(
+            ambiguous
+                .iter()
+                .map(|group| (&*group.connection, &*group.source, group.issue))
+                .collect::<Vec<_>>(),
+            [
+                ("conn-1", "Jordan Lee", None),
+                ("conn-1", "Alex Rivera", None),
+                (
+                    "conn-1",
+                    "alex@example.com",
+                    Some(CalendarSyncIssue::OutlookMailboxUnavailable)
+                ),
+            ]
+        );
+
+        // Two connections sharing a source name do not claim an orphan calendar.
+        let shared_source = groups_with_issues(
+            Provider::Outlook,
+            &[
+                row("a", "outlook", "Team", "conn-1"),
+                row("b", "outlook", "Team", "conn-2"),
+                row("orphan", "outlook", "Team", ""),
+            ],
+            &[
+                connection("conn-1", Some("a@example.com")),
+                connection("conn-2", Some("b@example.com")),
+            ],
+            &issues,
+        );
+        assert_eq!(
+            shared_source
+                .iter()
+                .map(|group| (&*group.connection, &*group.source, group.issue))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    "conn-1",
+                    "Team",
+                    Some(CalendarSyncIssue::OutlookMailboxUnavailable)
+                ),
+                ("conn-2", "Team", None),
+                ("", "Team", None),
+            ]
+        );
     }
 }

@@ -15,7 +15,7 @@ use anlg_e2ee::{
 use desktop_runtime::{Result, Services};
 use reqwest::Method;
 use serde_json::{Value, json};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 
 use super::{
     Core, account,
@@ -46,9 +46,18 @@ struct ActiveSession {
     refresh_at: u64,
 }
 
+struct UnlockedAttachmentKeys {
+    account: String,
+    keys: HashMap<String, WorkspaceKeyring>,
+}
+
 #[derive(Default)]
 pub(super) struct Sync {
     pub hook: Arc<E2eeSyncHook>,
+    /// Workspace keys retained or unlocked on demand for authenticated `DeleteOnly` attachment
+    /// cleanup while CloudSync replication is paused or downgraded. Cleared on sign-out/shutdown.
+    attachment_keys: std::sync::RwLock<Option<UnlockedAttachmentKeys>>,
+    synced_write_barrier: Arc<RwLock<()>>,
     task: Mutex<Option<ReplicaSyncTask>>,
     watch: Mutex<Option<WitnessWatchTask>>,
     telemetry_task: Mutex<Option<tokio::task::AbortHandle>>,
@@ -69,14 +78,172 @@ impl Drop for Sync {
 }
 
 impl Sync {
-    pub async fn stop(&self) {
+    pub fn workspace_key(
+        &self,
+        account_id: Option<&str>,
+        remote_ws_id: &str,
+    ) -> Option<WorkspaceKey> {
+        if let Some(key) = self.hook.workspace_key(remote_ws_id) {
+            return Some(key);
+        }
+        let account = account_id?;
+        let guard = self
+            .attachment_keys
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
+        guard
+            .as_ref()
+            .filter(|cached| cached.account == account)
+            .and_then(|cached| cached.keys.get(remote_ws_id))
+            .map(|keyring| keyring.active().clone())
+    }
+
+    pub fn is_unlocked(&self) -> bool {
+        !self.hook.snapshot().is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_test_workspace_key(
+        &self,
+        account_id: &str,
+        workspace_id: &str,
+        recovery_key: &RecoveryKey,
+    ) -> std::result::Result<(), anlg_e2ee::Error> {
+        self.hook
+            .set_personal_workspace(workspace_id, recovery_key)?;
+        self.cache_attachment_keys(account_id, self.hook.snapshot());
+        Ok(())
+    }
+
+    fn cache_attachment_keys(&self, owner: &str, keys: HashMap<String, WorkspaceKeyring>) {
+        if keys.is_empty() {
+            return;
+        }
+        let mut guard = self
+            .attachment_keys
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
+        match guard.as_mut() {
+            Some(existing) if existing.account == owner => {
+                existing.keys.extend(keys);
+            }
+            _ => {
+                *guard = Some(UnlockedAttachmentKeys {
+                    account: owner.to_owned(),
+                    keys,
+                });
+            }
+        }
+    }
+
+    fn clear_attachment_keys(&self) {
+        *self
+            .attachment_keys
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = None;
+    }
+
+    pub fn synced_write_guard(&self) -> Arc<RwLock<()>> {
+        self.synced_write_barrier.clone()
+    }
+
+    async fn stop_replica(&self, preserve_for_account: Option<&str>) {
+        let snapshot = self.hook.snapshot();
+        let active_account = self
+            .active
+            .lock()
+            .await
+            .take()
+            .map(|session| session.account);
+        if !snapshot.is_empty()
+            && let Some(owner) = preserve_for_account.or(active_account.as_deref())
+        {
+            self.cache_attachment_keys(owner, snapshot);
+        }
         self.hook.clear();
         if let Some(handle) = self.telemetry_task.lock().await.take() {
             handle.abort();
         }
         self.task.lock().await.take();
         self.watch.lock().await.take();
-        self.active.lock().await.take();
+    }
+
+    /// Stops active CloudSync replication while preserving unlocked workspace keys for
+    /// authenticated `DeleteOnly` attachment cleanup for the same signed-in account.
+    pub async fn pause(&self, owner: Option<&str>) {
+        self.stop_replica(owner).await;
+    }
+
+    /// Full sync teardown for sign-out, account switch, auth expiry, and shutdown: stops
+    /// replication and wipes all cached workspace keys.
+    pub async fn stop(&self) {
+        self.clear_attachment_keys();
+        self.stop_replica(None).await;
+    }
+
+    /// Ensures unlocked E2EE workspace keys for `required_remote_workspaces` are available for
+    /// authenticated `DeleteOnly` attachment cleanup without starting replica sync or claiming
+    /// a sync device. Returns `Ok(false)` when no recovery key is configured on this device.
+    pub async fn ensure_attachment_cleanup_keys(
+        &self,
+        core: &Core,
+        lease: &AuthLease,
+        required_remote_workspaces: &[String],
+    ) -> Result<bool> {
+        let owner = account(lease)?;
+        let targets: Vec<&str> = if required_remote_workspaces.is_empty() {
+            vec![owner]
+        } else {
+            required_remote_workspaces
+                .iter()
+                .map(String::as_str)
+                .collect()
+        };
+        if targets
+            .iter()
+            .all(|workspace| self.workspace_key(Some(owner), workspace).is_some())
+        {
+            return Ok(true);
+        }
+
+        let recovery = match self.recovery(&core.auth, owner).await {
+            Ok(recovery) => recovery,
+            Err(error) if block_for(&error) == SyncBlock::SetupRequired => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let personal_key = recovery
+            .workspace_key(owner)
+            .map_err(|_| failure("Invalid workspace key"))?;
+        self.cache_attachment_keys(
+            owner,
+            HashMap::from([(owner.to_owned(), WorkspaceKeyring::new(personal_key))]),
+        );
+
+        let missing_shared: HashSet<&str> = targets
+            .into_iter()
+            .filter(|workspace| {
+                *workspace != owner && self.workspace_key(Some(owner), workspace).is_none()
+            })
+            .collect();
+        if missing_shared.is_empty() {
+            return Ok(true);
+        }
+
+        match core
+            .rpc(lease, "list_all_my_workspace_e2ee_grants", json!({}))
+            .await
+        {
+            Ok(rows) => match shared_keyrings_from_rpc(&rows, &recovery, owner, &missing_shared) {
+                Ok(shared) => self.cache_attachment_keys(owner, shared),
+                Err(error) => {
+                    tracing::warn!(%error, "could not open shared workspace key grants for attachment cleanup");
+                }
+            },
+            Err(error) => {
+                tracing::warn!(%error, "could not fetch shared workspace key grants for attachment cleanup");
+            }
+        }
+        Ok(true)
     }
 
     fn set_block(&self, block: Option<SyncBlock>) {
@@ -168,7 +335,7 @@ impl Sync {
         self.carry_legacy_switch(&core.auth, account(lease)?, services)
             .await?;
         if !self.enabled(services).await? {
-            self.stop().await;
+            self.pause(Some(account(lease)?)).await;
             return Ok(());
         }
         if !force && self.session_fresh(lease).await? {
@@ -282,16 +449,17 @@ impl Sync {
     }
 
     pub async fn start(&self, core: &Core, services: &Services, lease: &AuthLease) -> Result<()> {
-        self.stop().await;
+        let owner = account(lease).ok();
+        self.pause(owner).await;
         let result = self.configure(core, services, lease).await;
         match &result {
             Ok(()) => {
                 self.set_block(None);
                 self.record("INFO", "encrypted sync started");
             }
-            Err(desktop_runtime::ServiceError::Cancelled) => self.stop().await,
+            Err(desktop_runtime::ServiceError::Cancelled) => self.pause(owner).await,
             Err(error) => {
-                self.stop().await;
+                self.pause(owner).await;
                 self.set_block(Some(block_for(error)));
                 self.record("WARN", &format!("sync could not start: {error}"));
             }
@@ -326,33 +494,39 @@ impl Sync {
         }
         let projection = projection(&credentials, owner)?;
         let shared = keyrings(&credentials, &recovery, &projection)?;
-        anlg_db_app::claim_cloudsync_workspace_cancellable(services.db.pool(), owner, || {
-            lease.cancelled.is_cancelled()
-        })
-        .await
-        .map_err(|_| {
-            failure("Library belongs to another account. Connect this local library explicitly")
-        })?;
-        lease.check()?;
-        anlg_db_app::stage_cloudsync_workspace_reconciliation_cancellable(
-            services.db.pool(),
-            &projection,
-            || lease.cancelled.is_cancelled(),
-        )
-        .await
-        .map_err(|_| failure("Could not stage workspace changes; local data was retained"))?;
-        anlg_db_app::commit_cloudsync_workspace_projection_cancellable(
-            services.db.pool(),
-            &projection,
-            false,
-            || lease.cancelled.is_cancelled(),
-        )
-        .await
-        .map_err(|_| failure("Could not persist workspace membership"))?;
+        {
+            // Hold exclusive write guard while workspace bootstrap/reconciliation runs so
+            // attachment delete-guard commits cannot interleave with projection writes.
+            let _write_guard = self.synced_write_barrier.write().await;
+            anlg_db_app::claim_cloudsync_workspace_cancellable(services.db.pool(), owner, || {
+                lease.cancelled.is_cancelled()
+            })
+            .await
+            .map_err(|_| {
+                failure("Library belongs to another account. Connect this local library explicitly")
+            })?;
+            lease.check()?;
+            anlg_db_app::stage_cloudsync_workspace_reconciliation_cancellable(
+                services.db.pool(),
+                &projection,
+                || lease.cancelled.is_cancelled(),
+            )
+            .await
+            .map_err(|_| failure("Could not stage workspace changes; local data was retained"))?;
+            anlg_db_app::commit_cloudsync_workspace_projection_cancellable(
+                services.db.pool(),
+                &projection,
+                false,
+                || lease.cancelled.is_cancelled(),
+            )
+            .await
+            .map_err(|_| failure("Could not persist workspace membership"))?;
+        }
         self.hook
             .set_workspaces(owner, &recovery, shared)
             .map_err(|_| failure("Invalid workspace key"))?;
         let keys = self.hook.snapshot();
+        self.cache_attachment_keys(owner, keys.clone());
         let mut witnesses = HashMap::new();
         for workspace in keys.keys() {
             let endpoint = core
@@ -526,7 +700,7 @@ impl Sync {
         let owner = account(lease)?;
         match mutation.operation.action {
             Action::PauseSync => {
-                self.stop().await;
+                self.pause(Some(owner)).await;
                 self.set_enabled(services, false).await?;
             }
             Action::ResumeSync => {
@@ -607,6 +781,7 @@ impl Sync {
                 self.recovery(&core.auth, owner).await?;
             }
             Action::ConnectLocalLibrary => {
+                let _write_guard = self.synced_write_barrier.write().await;
                 let binding = anlg_db_app::ensure_cloudsync_workspace_binding(services.db.pool())
                     .await
                     .map_err(|_| failure("Could not read library identity"))?;
@@ -648,7 +823,7 @@ impl Sync {
                     )
                     .await?;
                     if fingerprint == core.auth.transport.config.device_fingerprint {
-                        self.stop().await;
+                        self.pause(Some(owner)).await;
                         self.set_enabled(services, false).await?;
                     }
                 } else {
@@ -804,7 +979,7 @@ impl Sync {
         let owner = account(lease)?;
         match command {
             SyncCommand::SetEnabled(false) => {
-                self.stop().await;
+                self.pause(Some(owner)).await;
                 self.set_enabled(services, false).await?;
                 self.set_block(None);
                 self.record("INFO", "sync paused");
@@ -903,7 +1078,7 @@ impl Sync {
                 .await?;
                 self.record("INFO", "device disconnected");
                 if fingerprint == core.auth.transport.config.device_fingerprint {
-                    self.stop().await;
+                    self.pause(Some(owner)).await;
                     self.set_enabled(services, false).await?;
                 } else if self.blocked_by(&SyncBlock::DeviceLimit) {
                     self.start(core, services, lease).await?;
@@ -1122,6 +1297,51 @@ fn keyrings(
             ring.insert_retired(key);
         }
         result.insert(workspace.into(), ring);
+    }
+    Ok(result)
+}
+
+fn shared_keyrings_from_rpc(
+    rows: &Value,
+    recovery: &RecoveryKey,
+    account_user_id: &str,
+    required_workspaces: &HashSet<&str>,
+) -> Result<HashMap<String, WorkspaceKeyring>> {
+    let identity = recovery
+        .member_identity_key()
+        .map_err(|_| failure("Invalid member identity"))?;
+    let mut generations: HashMap<String, Vec<(bool, WorkspaceKey)>> = HashMap::new();
+    for grant in rows.as_array().into_iter().flatten() {
+        let workspace = text(grant, "workspace_id")?;
+        if !required_workspaces.contains(workspace) {
+            continue;
+        }
+        let parsed = WorkspaceKeyGrant {
+            key_id: text(grant, "key_id")?.into(),
+            ephemeral_public_key: text(grant, "ephemeral_public_key")?.into(),
+            nonce: text(grant, "nonce")?.into(),
+            ciphertext: text(grant, "ciphertext")?.into(),
+        };
+        let key = identity
+            .open_workspace_key(workspace, account_user_id, &parsed)
+            .map_err(|_| failure("Workspace key grant failed authentication"))?;
+        generations
+            .entry(workspace.into())
+            .or_default()
+            .push((grant["is_active"] == true, key));
+    }
+    let mut result = HashMap::new();
+    for (workspace, mut keys) in generations {
+        if keys.iter().filter(|(active, _)| *active).count() != 1 {
+            continue;
+        }
+        if let Some(index) = keys.iter().position(|(active, _)| *active) {
+            let mut ring = WorkspaceKeyring::new(keys.remove(index).1);
+            for (_, key) in keys {
+                ring.insert_retired(key);
+            }
+            result.insert(workspace, ring);
+        }
     }
     Ok(result)
 }
