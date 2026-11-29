@@ -151,3 +151,13 @@ Pontos de conflito prováveis no rebase: `workspace/open_note.rs` (cabeçalho e 
 - `cargo test --locked` → 669 + 17 + 1 passando; `cargo clippy --locked --all-targets -- -D warnings` limpo. Os testes precisam do `packaging/fork/swift-shim` no `PATH` (senão as pontes Swift não linkam no Xcode 27).
 - Dicionário pt-BR: nenhum texto novo de interface faltando depois do merge.
 - O app passa a ser montado como 2.0.3; cópia do app e do banco anteriores em `/Volumes/SSD960/devinho-saidas/2026-11-28/anarlog-fork/merge-upstream/backup-antes/`.
+
+## Merge do upstream 2.0.4 (29/11)
+
+- Merge de `upstream/main` (Desktop **2.0.4**, inclui a remoção do Tauri). As mudanças do fork já ficavam só em `apps/desktop-gpui`, então não houve porte: 11 conflitos em 5 arquivos.
+- O resumo ao fim da gravação ao vivo agora é o do upstream (`SummaryJobs`); o título automático e a exportação para o Obsidian continuam, ligados ao evento de resumo concluído (`finish_summary`).
+- Modelos de Claude/Codex continuam na lista de modelos, na frente da lista dinâmica nova do upstream.
+- Português: o catálogo `.po` `pt` do upstream tem só 16 de 1629 textos traduzidos, então o pacote `pt-BR.json` segue sendo a tradução real (+154 textos novos).
+- `build-fork.sh` passou a ler ícones e entitlements de `apps/desktop-gpui/packaging` (as pastas de `apps/desktop/src-tauri` não existem mais) e monta 2.0.4.
+- Testes: 934 + 23 + 1 passando; o único que falha é `macos_spellchecker_flags_obvious_misspelling_and_returns_suggestions` (o corretor do macOS não devolve sugestões neste ambiente; não tem relação com o merge). `cargo clippy --all-targets -- -D warnings` limpo.
+- Compilar no SSD externo não funciona (exFAT cria arquivos `._*.metal` que quebram o build do MLX): o build fica em `apps/desktop-gpui/target`; só os logs vão para o SSD.
