@@ -13,7 +13,7 @@ FORK_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="$(cd "$FORK_DIR/../.." && pwd)"
 REPO="$(cd "$APP_DIR/../.." && pwd)"
 PROFILE="${PROFILE:-release}"
-VERSION="${VERSION:-2.0.3}"
+VERSION="${VERSION:-2.0.4}"
 NAME="Anarlog Joao"
 IDENTIFIER="com.asp-j.anarlog"
 # The build cache is tens of GB; CARGO_TARGET_DIR can point it at another disk.
