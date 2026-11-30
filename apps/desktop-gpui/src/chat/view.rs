@@ -16,7 +16,7 @@ use super::{
 use crate::ui::a11y::Accessible;
 use crate::{
     chat::state::{ChatEvent, ChatMode},
-    ui::theme::{Theme, monospace_font, theme},
+    ui::theme::{Theme, monospace_font, radius, theme},
     workspace::navigation::Route,
 };
 
@@ -160,6 +160,7 @@ pub fn overlay(
                             .flex()
                             .items_center()
                             .px_4()
+                            .rounded(radius::XL)
                             .border_1()
                             .border_color(colors.border.opacity(0.7))
                             .bg(if dark(window) {
@@ -201,6 +202,7 @@ pub fn overlay(
                 .flex_col()
                 .min_h_0()
                 .overflow_hidden()
+                .rounded(radius::XL)
                 .border_1()
                 .border_color(colors.border.opacity(0.7))
                 .border_t_1()
@@ -318,6 +320,7 @@ impl ChatView {
             .a11y_language(label.locale)
             .group(id)
             .size(px(size))
+            .rounded(radius::MD)
             .flex()
             .flex_none()
             .items_center()
@@ -395,6 +398,7 @@ impl ChatView {
             .h(px(button))
             .ml(px(-8.))
             .px(px(10.))
+            .rounded(radius::MD)
             .flex()
             .flex_none()
             .items_center()
@@ -457,6 +461,7 @@ impl ChatView {
                 .gap(px(10.))
                 .px(px(10.))
                 .py(px(6.))
+                .rounded(radius::MD)
                 .cursor_pointer()
                 .when(active, |view| {
                     view.bg(colors.muted).hover(|s| s.bg(colors.accent))
@@ -511,6 +516,7 @@ impl ChatView {
             .occlude()
             .w(px(288.))
             .p(px(2.))
+            .rounded(radius::XL)
             .border_1()
             .border_color(colors.app_floating_border)
             .bg(colors.app_floating_chrome)
@@ -523,6 +529,7 @@ impl ChatView {
             .child(
                 div()
                     .p(px(6.))
+                    .rounded(radius::LG)
                     .border_1()
                     .border_color(colors.app_floating_border)
                     .bg(colors.app_floating_panel)
@@ -680,6 +687,7 @@ impl ChatView {
                             .line_height(px(20.))
                             .when(user, |view| {
                                 view.bg(rgb(0xdbeafe))
+                                    .rounded(radius::XL)
                                     .px_3()
                                     .py_1()
                                     .text_color(rgb(0x262626))
@@ -713,6 +721,7 @@ impl ChatView {
                                         .a11y_button(copy_message_label.text)
                                         .a11y_language(copy_message_label.locale)
                                         .p_1()
+                                        .rounded(radius::SM)
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.copy(id.clone(), text.clone(), cx)
@@ -730,6 +739,7 @@ impl ChatView {
                                             .a11y_button(regenerate_message_label.text)
                                             .a11y_language(regenerate_message_label.locale)
                                             .p_1()
+                                            .rounded(radius::SM)
                                             .cursor_pointer()
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.regenerate(cx)),
@@ -777,6 +787,7 @@ impl ChatView {
                                 div()
                                     .px(px(6.))
                                     .py(px(2.))
+                                    .rounded(radius::FULL)
                                     .border_1()
                                     .border_color(rgb(0xbae6fd))
                                     .bg(rgb(0xe0f2fe))
@@ -815,6 +826,7 @@ impl ChatView {
                             .gap(px(6.))
                             .px_3()
                             .py(px(6.))
+                            .rounded(radius::MD)
                             .border_1()
                             .border_color(colors.primary)
                             .bg(colors.primary)
@@ -929,6 +941,7 @@ impl ChatView {
                                 .gap(px(6.))
                                 .py_2()
                                 .pr_3()
+                                .rounded(radius::MD)
                                 .cursor_pointer()
                                 .text_sm()
                                 .line_height(px(20.))
@@ -969,8 +982,7 @@ impl ChatView {
             chat: cx.weak_entity(),
             menu: self.markdown.menu.clone(),
             copied: self.markdown.copied.clone(),
-            selection: self.markdown.selection.clone(),
-            texts: self.markdown.texts.clone(),
+            selection: Some(self.markdown.selection.render()),
             streaming: false,
             locale: crate::i18n::current_locale(cx),
         };
@@ -1085,6 +1097,7 @@ impl ChatView {
                             .group("chat-error")
                             .relative()
                             .max_w_full()
+                            .rounded(radius::LG)
                             .border_1()
                             .border_color(rgb(0xfecaca))
                             .bg(rgb(0xfef2f2))
@@ -1137,6 +1150,7 @@ impl ChatView {
                                     .top(px(-4.))
                                     .right(px(-4.))
                                     .p_1()
+                                    .rounded(radius::FULL)
                                     .bg(rgb(0xfee2e2))
                                     .hover(|style| style.bg(rgb(0xfecaca)))
                                     .cursor_pointer()
@@ -1203,6 +1217,7 @@ impl ChatView {
                                 .a11y_language(recent_label.locale)
                                 .h(px(32.))
                                 .px_3()
+                                .rounded(radius::FULL)
                                 .flex()
                                 .items_center()
                                 .gap_1()
@@ -1247,6 +1262,7 @@ impl ChatView {
                             .gap_2()
                             .px_2()
                             .py_1()
+                            .rounded(radius::MD)
                             .text_xs()
                             .line_height(px(16.))
                             .text_color(colors.muted_foreground)
@@ -1268,6 +1284,7 @@ impl ChatView {
                                     .id(SharedString::from(format!("chat-queued-remove-{id}")))
                                     .a11y_button(format!("Remove queued message: {text}"))
                                     .size(px(24.))
+                                    .rounded(radius::SM)
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -1299,6 +1316,7 @@ impl ChatView {
         let mic = div()
             .id("chat-voice")
             .size(px(28.))
+            .rounded(radius::FULL)
             .flex()
             .flex_none()
             .items_center()
@@ -1318,6 +1336,7 @@ impl ChatView {
                 .a11y_button(send_label.text)
                 .a11y_disabled(!has_content)
                 .size(px(28.))
+                .rounded(radius::FULL)
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1349,6 +1368,7 @@ impl ChatView {
             .a11y_button(stop_label.text)
             .a11y_language(stop_label.locale)
             .size(px(28.))
+            .rounded(radius::FULL)
             .flex()
             .flex_none()
             .items_center()
@@ -1408,6 +1428,7 @@ impl ChatView {
             div()
                 .flex()
                 .flex_col()
+                .rounded(radius::LG)
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.card)
@@ -1437,6 +1458,7 @@ impl ChatView {
                 .min_h(px(40.))
                 .max_h(px(160.))
                 .overflow_hidden()
+                .rounded(radius::LG)
                 .pl_4()
                 .pr(px(6.))
                 .border_1()
@@ -1508,6 +1530,7 @@ impl ChatView {
                 Some(_) => view.children((0..voice::WAVEFORM.len()).map(|index| {
                     div()
                         .w(px(1.))
+                        .rounded(radius::FULL)
                         .flex_shrink_0()
                         .bg(colors.muted_foreground.opacity(0.55))
                         .h(px(voice::bar_height(index, 0.)))
@@ -1555,6 +1578,7 @@ impl ChatView {
                 .a11y_button(voice_stop_label.text)
                 .a11y_disabled(recording.is_none())
                 .size(px(28.))
+                .rounded(radius::FULL)
                 .flex()
                 .flex_none()
                 .items_center()
@@ -1619,6 +1643,8 @@ impl ChatView {
                             .gap(px(8.))
                             .px(px(10.))
                             .py(px(6.))
+                            .overflow_hidden()
+                            .rounded(radius::XL)
                             .border_1()
                             .border_color(colors.border.opacity(0.7))
                             .bg(colors.popover)
@@ -1663,8 +1689,7 @@ impl ChatView {
             chat: cx.weak_entity(),
             menu: self.markdown.menu.clone(),
             copied: self.markdown.copied.clone(),
-            selection: self.markdown.selection.clone(),
-            texts: self.markdown.texts.clone(),
+            selection: Some(self.markdown.fullscreen_selection.render()),
             streaming: false,
             locale: crate::i18n::current_locale(cx),
         };
@@ -1684,6 +1709,67 @@ impl ChatView {
                         .text_color(colors.foreground)
                         .text_sm()
                         .line_height(px(20.))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                                this.markdown.menu = None;
+                                if this.markdown.fullscreen_selection.press(
+                                    event.position,
+                                    event.click_count,
+                                    event.modifiers.shift,
+                                    window,
+                                ) {
+                                    this.focus.focus(window, cx);
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_move(cx.listener(
+                            |this, event: &gpui::MouseMoveEvent, window, cx| {
+                                if event.pressed_button != Some(MouseButton::Left) {
+                                    if this.markdown.fullscreen_selection.finish_drag() {
+                                        cx.notify();
+                                    }
+                                } else if this
+                                    .markdown
+                                    .fullscreen_selection
+                                    .drag(event.position, window)
+                                {
+                                    cx.notify();
+                                }
+                            },
+                        ))
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
+                                let dragged = this.markdown.fullscreen_selection.finish_drag();
+                                if !dragged
+                                    && let Some(url) = this
+                                        .markdown
+                                        .fullscreen_selection
+                                        .take_clicked_link(event.position, window)
+                                    && markdown::opens_externally(&url)
+                                {
+                                    this.markdown.fullscreen_selection.schedule_activation(
+                                        cx,
+                                        move |_, cx| {
+                                            cx.open_url(&url);
+                                        },
+                                    );
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_up_out(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.markdown.fullscreen_selection.finish_drag();
+                                this.markdown.fullscreen_selection.clear_pending_click();
+                                cx.notify();
+                            }),
+                        )
                         .child(
                             div()
                                 .flex()
@@ -1700,11 +1786,11 @@ impl ChatView {
                                         .a11y_language(close_label.locale)
                                         .group("chat-table-fullscreen-close")
                                         .p_1()
+                                        .rounded(radius::MD)
                                         .cursor_pointer()
                                         .hover(|style| style.bg(colors.muted))
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.markdown.fullscreen = None;
-                                            this.markdown.menu = None;
+                                            this.markdown.close_fullscreen();
                                             cx.notify();
                                         }))
                                         .child(
@@ -1720,17 +1806,22 @@ impl ChatView {
                             div()
                                 .id("chat-table-fullscreen-body")
                                 .flex_1()
+                                .w_full()
+                                .min_w_0()
                                 .min_h_0()
-                                .overflow_y_scroll()
+                                .overflow_scroll()
                                 .px_4()
                                 .pb_4()
                                 .child(
-                                    markdown::table(header, rows, &style, id)
+                                    markdown::table(header, rows, &style, id, radius::LG)
                                         .w_full()
+                                        .min_w(px(markdown::table_min_width(header, rows) + 2.))
+                                        .rounded(radius::LG)
                                         .border_1()
                                         .border_color(colors.border),
                                 ),
-                        ),
+                        )
+                        .child(self.markdown.fullscreen_selection.paint_boundary()),
                 ),
             )
             .with_priority(2)
@@ -1744,7 +1835,12 @@ impl Render for ChatView {
         let colors = theme(window);
         let right = self.mode == ChatMode::RightPanelOpen;
         // Text elements register again as they paint this frame.
-        self.markdown.texts.borrow_mut().clear();
+        self.markdown.selection.prepare_render();
+        if self.markdown.fullscreen.is_some() {
+            self.markdown.fullscreen_selection.prepare_render();
+        } else {
+            self.markdown.fullscreen_selection.reset();
+        }
         if self.focus_composer && self.model_ready(cx) == Some(true) {
             self.focus_composer = false;
             gpui::Focusable::focus_handle(self.composer.read(cx), cx).focus(window, cx);
@@ -1770,38 +1866,86 @@ impl Render for ChatView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                    if this.markdown.press(event.position) {
+                    if this.markdown.press(
+                        event.position,
+                        event.click_count,
+                        event.modifiers.shift,
+                        window,
+                    ) {
                         this.focus.focus(window, cx);
                     }
                     cx.notify();
                 }),
             )
-            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
-                if event.pressed_button != Some(MouseButton::Left) {
-                    this.markdown.selecting = false;
-                } else if this.markdown.drag(event.position) {
-                    cx.notify();
-                }
-            }))
+            .on_mouse_move(
+                cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                    if event.pressed_button != Some(MouseButton::Left) {
+                        if this.markdown.finish_drag() {
+                            cx.notify();
+                        }
+                    } else if this.markdown.drag(event.position, window) {
+                        cx.notify();
+                    }
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.markdown.selecting = false),
+                cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
+                    let dragged = this.markdown.finish_drag();
+                    if !dragged
+                        && let Some(url) = this
+                            .markdown
+                            .selection
+                            .take_clicked_link(event.position, window)
+                        && markdown::opens_externally(&url)
+                    {
+                        this.markdown
+                            .selection
+                            .schedule_activation(cx, move |_, cx| {
+                                cx.open_url(&url);
+                            });
+                    }
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.markdown.finish_drag();
+                    this.markdown.selection.clear_pending_click();
+                    cx.notify();
+                }),
             )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let modifiers = event.keystroke.modifiers;
                 let key = event.keystroke.key.as_str();
-                if modifiers.secondary(cx) && key == "c" {
-                    if let Some(text) = this.markdown.selected_text() {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                        cx.stop_propagation();
+                if modifiers.secondary(cx) && !modifiers.alt && !modifiers.shift {
+                    if key == "c" {
+                        if let Some(text) = this.markdown.selected_text() {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                            cx.stop_propagation();
+                        }
+                        return;
                     }
-                    return;
+                    if key == "a" && this.focus.is_focused(window) {
+                        if this.markdown.active_selection_mut().select_all() {
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                        return;
+                    }
                 }
                 if key != "escape" || modifiers.secondary(cx) || modifiers.alt || modifiers.shift {
                     return;
                 }
-                if this.markdown.fullscreen.take().is_some() {
-                    this.markdown.menu = None;
+                if this.markdown.fullscreen.is_some() {
+                    if this.markdown.fullscreen_selection.clear() {
+                        cx.notify();
+                    } else {
+                        this.markdown.close_fullscreen();
+                        cx.notify();
+                    }
+                } else if this.markdown.selection.clear() {
                     cx.notify();
                 } else {
                     this.event(ChatEvent::Close, window, cx);
@@ -1810,6 +1954,7 @@ impl Render for ChatView {
             }))
             .child(self.toolbar(window, cx))
             .child(self.body(window, cx))
+            .child(self.markdown.selection.paint_boundary())
             .when(self.model_ready(cx) == Some(true), |view| {
                 view.children(self.queue_list(&colors, cx))
                     .child(self.composer_surface(window, cx))

@@ -1213,8 +1213,10 @@ dependencies = [
  "audio-utils",
  "audioadapter-buffers",
  "mp3",
+ "opusic-sys",
  "resampler",
  "rodio",
+ "symphonia",
  "thiserror 2.0.18",
 ]
 
@@ -8815,6 +8817,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
+name = "opusic-sys"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c7b752cb64088a92cecccb3de3a6f23db8c237faa3ed2191f3ba4479af91532"
+dependencies = [
+ "cmake",
+ "pkg-config",
+]
+
+[[package]]
 name = "ordered-float"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12262,8 +12274,9 @@ dependencies = [
 
 [[package]]
 name = "swift-rs"
-version = "1.0.7"
-source = "git+https://github.com/Brendonovich/swift-rs?rev=41a1605#41a160524c737c061f5633e4371952544425aa01"
+version = "1.0.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cefd87076fd385308ee4aff597256c902f1fbb4d031de1558efc12f8ffefadd9"
 dependencies = [
  "base64 0.21.7",
  "serde",

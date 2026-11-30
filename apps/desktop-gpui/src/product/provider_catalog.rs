@@ -13,6 +13,14 @@ pub struct ProviderInfo {
     pub built_in: bool,
 }
 
+impl ProviderInfo {
+    /// Providers whose settings card shows an API key input, including Custom
+    /// where the key is optional.
+    pub fn shows_api_key(&self) -> bool {
+        self.needs_api_key || self.id == "custom"
+    }
+}
+
 pub const STT: &[ProviderInfo] = &[
     ProviderInfo {
         id: "anarlog",
@@ -410,7 +418,7 @@ pub const STT: &[ProviderInfo] = &[
         badge: None,
         base_url: "",
         needs_base_url: true,
-        needs_api_key: true,
+        needs_api_key: false,
         subscription: false,
         built_in: false,
     },
@@ -773,7 +781,7 @@ pub const LLM: &[ProviderInfo] = &[
         badge: None,
         base_url: "",
         needs_base_url: true,
-        needs_api_key: true,
+        needs_api_key: false,
         subscription: false,
         built_in: false,
     },
@@ -794,7 +802,11 @@ pub fn stt_models(provider: &str) -> &'static [&'static str] {
             "nova-3-general",
             "nova-3-medical",
         ],
-        "assemblyai" => &["universal-3-5-pro", "universal-3-5-pro-realtime"],
+        "assemblyai" => &[
+            "universal-3-5-pro",
+            "universal-3-6-pro-realtime",
+            "universal-3-5-pro-realtime",
+        ],
         "openai" => &[
             "gpt-live-transcribe",
             "gpt-transcribe",
@@ -803,6 +815,7 @@ pub fn stt_models(provider: &str) -> &'static [&'static str] {
         ],
         "openrouter" => &[
             "openai/gpt-transcribe",
+            "assemblyai/universal-3-6-pro",
             "mistralai/voxtral-mini-transcribe",
             "openai/whisper-large-v3-turbo",
             "openai/whisper-large-v3",
@@ -881,6 +894,7 @@ pub fn stt_model_label(model: &str) -> &str {
         "nova-3-medical" => "Nova 3 Medical",
         "flux-general-multi" => "Flux General Multilingual",
         "flux-general-en" => "Flux General English",
+        "universal-3-6-pro-realtime" => "Universal 3.6 Pro Realtime",
         "universal-3-5-pro-realtime" => "Universal 3.5 Pro Realtime",
         "universal-3-5-pro" => "Universal 3.5 Pro",
         "u3-rt-pro" => "Universal 3 Pro Realtime",
@@ -939,6 +953,7 @@ pub fn stt_model_label(model: &str) -> &str {
         "soniqo-qwen3-large" => "Qwen3 ASR 1.7B",
         "parakeet-tdt-0.6b-v3" => "Parakeet TDT 0.6B V3",
         "faster-whisper-large-v3-turbo" => "Faster Whisper Large V3 Turbo",
+        "assemblyai/universal-3-6-pro" => "Universal 3.6 Pro",
         "fish-audio/transcribe-1" => "Transcribe 1",
         "x-ai/grok-stt-1.0" => "Grok STT 1.0",
         "deepgram/nova-3" => "Nova 3",

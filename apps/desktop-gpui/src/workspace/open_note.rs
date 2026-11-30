@@ -75,7 +75,7 @@ use crate::{
     },
     ui::{
         input::{InputEvent, TextInput},
-        theme::{Theme, theme},
+        theme::{Theme, radius, theme},
     },
 };
 use export_modal::{ExportEvent, ExportModal};
@@ -2785,6 +2785,7 @@ impl NoteView {
                     })
                     .aria_expanded(open)
                     .h(px(28.))
+                    .rounded(radius::MD)
                     .flex()
                     .flex_shrink_0()
                     .items_center()
@@ -2920,6 +2921,7 @@ impl NoteView {
             .p(px(2.))
             .gap(px(2.))
             .items_center()
+            .rounded(radius::LG)
             .bg(colors.foreground.opacity(0.1))
             .children(tabs.iter().enumerate().map(|(index, tab)| {
                 let active = tab == current;
@@ -3040,6 +3042,7 @@ impl NoteView {
                     })
                     .h(px(24.))
                     .px_2()
+                    .rounded(radius::MD)
                     .flex()
                     .flex_shrink_0()
                     .items_center()
@@ -3214,6 +3217,7 @@ impl NoteView {
         Some(
             div().flex_shrink_0().px_1().pt_1().pb_2().child(
                 div()
+                    .rounded(radius::LG)
                     .overflow_hidden()
                     .border_1()
                     .border_color(colors.border.opacity(0.7))
@@ -3255,6 +3259,7 @@ impl NoteView {
                         .a11y_language(share.locale)
                         .aria_expanded(open)
                         .size(px(28.))
+                        .rounded(radius::MD)
                         .flex()
                         .items_center()
                         .justify_center()
@@ -3284,6 +3289,7 @@ impl NoteView {
             .h(px(28.))
             .pl(px(6.))
             .pr(px(10.))
+            .rounded(radius::MD)
             .flex()
             .flex_shrink_0()
             .items_center()
@@ -3464,6 +3470,7 @@ impl NoteView {
                                         .aria_expanded(comments_open)
                                         .h(px(28.))
                                         .px(px(6.))
+                                        .rounded(radius::MD)
                                         .flex()
                                         .items_center()
                                         .gap(px(4.))
@@ -3496,6 +3503,7 @@ impl NoteView {
                             .a11y_language(more.locale)
                             .aria_expanded(self.menu)
                             .size(px(28.))
+                            .rounded(radius::MD)
                             .flex()
                             .items_center()
                             .justify_center()
@@ -3548,6 +3556,7 @@ impl NoteView {
             .w(px(224.))
             .occlude()
             .p(px(2.))
+            .rounded(radius::XL)
             .border_1()
             .border_color(colors.app_floating_border)
             .bg(colors.app_floating_chrome)
@@ -3585,6 +3594,7 @@ impl NoteView {
             .child(
                 div()
                     .p(px(6.))
+                    .rounded(radius::LG)
                     .border_1()
                     .border_color(colors.app_floating_border)
                     .bg(colors.app_floating_panel)
@@ -3624,6 +3634,7 @@ impl NoteView {
                             .gap_2()
                             .px_2()
                             .py(px(6.))
+                            .rounded(radius::MD)
                             .text_sm()
                             .line_height(px(20.))
                             .when(destructive, |view| view.text_color(red))
@@ -3704,6 +3715,7 @@ impl NoteView {
                         .w(px(288.))
                         .occlude()
                         .p(px(2.))
+                        .rounded(radius::XL)
                         .border_1()
                         .border_color(colors.app_floating_border)
                         .bg(colors.app_floating_chrome)
@@ -3770,6 +3782,7 @@ impl NoteView {
                                 .a11y_disabled(disabled)
                                 .h(px(30.))
                                 .px_3()
+                                .rounded(radius::MD)
                                 .flex()
                                 .items_center()
                                 .text_sm()
@@ -3806,19 +3819,25 @@ fn record_mark() -> impl IntoElement {
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .child(div().absolute().bg(red.opacity(0.4)).with_animation(
-            "record-ping",
-            Animation::new(Duration::from_secs(1)).repeat(),
-            |halo, delta| {
-                let progress = 1. - (1. - (delta / 0.75).min(1.)).powi(3);
-                let size = 10. * (1. + progress);
-                halo.size(px(size))
-                    .top(px(6. - size / 2.))
-                    .left(px(6. - size / 2.))
-                    .opacity(1. - progress)
-            },
-        ))
-        .child(div().size(px(8.)).bg(red))
+        .child(
+            div()
+                .absolute()
+                .rounded(radius::FULL)
+                .bg(red.opacity(0.4))
+                .with_animation(
+                    "record-ping",
+                    Animation::new(Duration::from_secs(1)).repeat(),
+                    |halo, delta| {
+                        let progress = 1. - (1. - (delta / 0.75).min(1.)).powi(3);
+                        let size = 10. * (1. + progress);
+                        halo.size(px(size))
+                            .top(px(6. - size / 2.))
+                            .left(px(6. - size / 2.))
+                            .opacity(1. - progress)
+                    },
+                ),
+        )
+        .child(div().size(px(8.)).rounded(radius::FULL).bg(red))
 }
 
 /// GPUI svgs do not inherit text color, so every icon names its own.
@@ -3851,17 +3870,25 @@ fn loading_skeleton(colors: Theme) -> impl IntoElement {
         .gap_3()
         .px_4()
         .py_5()
-        .child(div().h_5().w(gpui::relative(0.6)).bg(colors.muted))
+        .child(
+            div()
+                .h_5()
+                .w(gpui::relative(0.6))
+                .rounded(radius::SM)
+                .bg(colors.muted),
+        )
         .child(
             div()
                 .h_4()
                 .w(gpui::relative(0.8))
+                .rounded(radius::SM)
                 .bg(colors.muted.opacity(0.8)),
         )
         .child(
             div()
                 .h_4()
                 .w(gpui::relative(2. / 3.))
+                .rounded(radius::SM)
                 .bg(colors.muted.opacity(0.7)),
         )
 }

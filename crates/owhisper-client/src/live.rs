@@ -115,17 +115,20 @@ impl<A: RealtimeSttAdapter> ListenClientBuilder<A> {
         })?;
 
         let mut request = anlg_ws_client::client::ClientRequestBuilder::new(uri);
+        let api_key = self
+            .api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|key| !key.is_empty());
 
         if is_anarlog_proxy(original_api_base) {
-            if let Some(api_key) = self.api_key.as_deref() {
+            if let Some(api_key) = api_key {
                 request = request.with_header("Authorization", format!("Bearer {}", api_key));
             }
             for (name, value) in &self.extra_headers {
                 request = request.with_header(name, value);
             }
-        } else if let Some((header_name, header_value)) =
-            adapter.build_auth_header(self.api_key.as_deref())
-        {
+        } else if let Some((header_name, header_value)) = adapter.build_auth_header(api_key) {
             request = request.with_header(header_name, header_value);
         }
 
@@ -322,10 +325,17 @@ impl WebSocketIO for ListenClientIO {
     }
 
     fn from_message(msg: Message) -> Result<Option<Self::Output>, anlg_ws_client::Error> {
-        Ok(match msg {
-            Message::Text(text) => Some(text.to_string()),
-            _ => None,
-        })
+        Ok(provider_payload(msg))
+    }
+}
+
+// Gemini Live sends its JSON events as binary frames, so text-only decoding drops every
+// transcript from that provider.
+fn provider_payload(msg: Message) -> Option<String> {
+    match msg {
+        Message::Text(text) => Some(text.to_string()),
+        Message::Binary(data) => String::from_utf8(data.to_vec()).ok(),
+        _ => None,
     }
 }
 
@@ -357,10 +367,7 @@ impl WebSocketIO for ListenClientDualIO {
     }
 
     fn from_message(msg: Message) -> Result<Option<Self::Output>, anlg_ws_client::Error> {
-        Ok(match msg {
-            Message::Text(text) => Some(text.to_string()),
-            _ => None,
-        })
+        Ok(provider_payload(msg))
     }
 }
 

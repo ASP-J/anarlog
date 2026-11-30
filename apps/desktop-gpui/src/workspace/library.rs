@@ -19,7 +19,7 @@ use crate::meeting::{
     widgets::{dancing_sticks, spinner as spinner_icon},
 };
 use crate::ui::input::{InputEvent, TextInput};
-use crate::ui::theme::{Theme, monospace_font, theme};
+use crate::ui::theme::{Theme, monospace_font, radius, theme};
 
 const HEADING_HEIGHT: f32 = 28.;
 const NOTE_ROW_HEIGHT: f32 = 54.;
@@ -704,6 +704,7 @@ impl LibraryView {
                         .when(self.now_hovered, |badge| {
                             badge.debug_selector(|| "timeline-current-time-badge".into())
                         })
+                        .rounded(radius::FULL)
                         .border_1()
                         .border_color(rgb(RED_500))
                         .bg(rgb(RED_500))
@@ -865,6 +866,7 @@ impl LibraryView {
             .when(live, |view| view.pr_10())
             .when(lock_glyph.is_some(), |view| view.pr(px(lock_right + 22.)))
             .cursor_pointer()
+            .rounded(radius::LG)
             .overflow_hidden()
             .when(!selected && !live, |view| {
                 view.hover(|style| style.bg(colors.accent.opacity(0.5)))
@@ -1087,6 +1089,7 @@ impl LibraryView {
                                 .a11y_button(stop_listening.text)
                                 .a11y_language(stop_listening.locale)
                                 .size_5()
+                                .rounded(radius::SM)
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -1131,6 +1134,7 @@ impl LibraryView {
                         .bottom_2()
                         .left(px(6.))
                         .w(px(2.))
+                        .rounded(radius::FULL)
                         .overflow_hidden()
                         .child(
                             div()
@@ -1139,6 +1143,7 @@ impl LibraryView {
                                 .left_0()
                                 .w_full()
                                 .h(gpui::relative(upcoming.progress))
+                                .rounded(radius::FULL)
                                 .bg(colors.destructive),
                         ),
                 )
@@ -1326,6 +1331,7 @@ fn chip(id: &'static str, colors: Theme) -> gpui::Stateful<gpui::Div> {
         .items_center()
         .gap_1()
         .px(px(10.))
+        .rounded(radius::FULL)
         .border_1()
         .border_color(colors.border)
         .bg(colors.card)
@@ -1569,6 +1575,7 @@ impl Render for LibraryView {
                                 .role(gpui::Role::Menu)
                                 .w(px(224.))
                                 .p_1()
+                                .rounded(radius::LG)
                                 .bg(colors.card)
                                 .border_1()
                                 .border_color(colors.border)
@@ -1587,6 +1594,7 @@ impl Render for LibraryView {
                                             .id(index)
                                             .h(px(30.))
                                             .px_3()
+                                            .rounded(radius::MD)
                                             .flex()
                                             .items_center()
                                             .text_sm()

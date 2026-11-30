@@ -37,6 +37,17 @@ pub struct SessionParams {
     /// live segments name speakers the same way the settled render does.
     #[serde(default)]
     pub speaker_assignments: Vec<IdentityAssignment>,
+    /// The capture start time the lifecycle marker records, in Unix milliseconds. The recorder
+    /// stamps recovery chunks with this exact value so recovery can match a chunk to its attempt
+    /// even when the wall clock moves between attempts. `None` falls back to the recorder's own
+    /// clock sample for callers that do not set it.
+    #[serde(default)]
+    pub capture_started_at_ms: Option<u64>,
+    /// Keep any existing playback archive even when this attempt uses `retain_audio == Some(false)`:
+    /// the recorder writes only recovery chunks for the new attempt and suppresses both the
+    /// session-wide `.delete-audio-on-stop` marker and stop-time archive unlink.
+    #[serde(default)]
+    pub preserve_existing_archive: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -95,6 +106,12 @@ pub fn resolve_transcription_mode(
     let adapter_kind = AdapterKind::from_url_and_languages(base_url, languages, Some(model));
 
     if adapter_kind == AdapterKind::OpenAI && model != Provider::OpenAI.default_live_model() {
+        return TranscriptionMode::Batch;
+    }
+
+    if adapter_kind == AdapterKind::AssemblyAI
+        && matches!(model, "universal-3-pro" | "universal-3-5-pro")
+    {
         return TranscriptionMode::Batch;
     }
 
@@ -181,6 +198,8 @@ mod tests {
             participant_human_ids: vec![],
             self_human_id: None,
             speaker_assignments: vec![],
+            capture_started_at_ms: None,
+            preserve_existing_archive: false,
         }
     }
 
@@ -240,6 +259,30 @@ mod tests {
                 vec![],
                 TranscriptionMode::Batch,
                 "openai batch models forced to batch",
+            ),
+            (
+                "https://api.assemblyai.com",
+                "universal-3-5-pro",
+                TranscriptionMode::Live,
+                vec![],
+                TranscriptionMode::Batch,
+                "assemblyai batch model forced to batch",
+            ),
+            (
+                "https://api.assemblyai.com",
+                "universal-3-6-pro-realtime",
+                TranscriptionMode::Live,
+                vec![anlg_language::ISO639::Ko.into()],
+                TranscriptionMode::Live,
+                "assemblyai universal-3-6-pro-realtime stays live for expanded languages",
+            ),
+            (
+                "https://api.assemblyai.com",
+                "universal-3-5-pro-realtime",
+                TranscriptionMode::Live,
+                vec![anlg_language::ISO639::Ko.into()],
+                TranscriptionMode::Batch,
+                "assemblyai universal-3-5-pro-realtime falls back to batch for korean",
             ),
             (
                 "https://api.elevenlabs.io/v1",
