@@ -161,3 +161,10 @@ Pontos de conflito prováveis no rebase: `workspace/open_note.rs` (cabeçalho e 
 - `build-fork.sh` passou a ler ícones e entitlements de `apps/desktop-gpui/packaging` (as pastas de `apps/desktop/src-tauri` não existem mais) e monta 2.0.4.
 - Testes: 934 + 23 + 1 passando; o único que falha é `macos_spellchecker_flags_obvious_misspelling_and_returns_suggestions` (o corretor do macOS não devolve sugestões neste ambiente; não tem relação com o merge). `cargo clippy --all-targets -- -D warnings` limpo.
 - Compilar no SSD externo não funciona (exFAT cria arquivos `._*.metal` que quebram o build do MLX): o build fica em `apps/desktop-gpui/target`; só os logs vão para o SSD.
+
+## Merge do upstream (30/11)
+
+- Merge de `upstream/main` (e933b74bdd, 26 commits: máquinas de estado explícitas em transcribe-proxy/db-migrate/Stripe/mobile/GPUI, cantos arredondados, correções de provedores, import Opus/WebM). Um conflito só, nos `use` de `workspace/library.rs` (ficaram o `TextInput` do fork e o `radius` do upstream); sem porte de código.
+- Dicionário pt-BR: +7 textos novos (recuperação de gravação, URL de provedor, NVIDIA NIM). O teste `parity/defaults.test.mjs` não existe mais no upstream.
+- `cargo clippy --locked --all-targets -- -D warnings` limpo; `cargo test --locked`: 987 + 23 + 1 passando, ignorando `macos_spellchecker_flags_obvious_misspelling_and_returns_suggestions` (corretor do macOS sem sugestões neste ambiente, falha igual antes do merge).
+- App reconstruído como 2.0.4 em `~/Applications/Anarlog Joao.app` (abre e fecha sem erro); versão anterior guardada no SSD em `devinho-saidas/2026-11-30/anarlog-fork/`.
